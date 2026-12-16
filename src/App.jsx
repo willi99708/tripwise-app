@@ -1,141 +1,10 @@
-import { parseDay, localDay, routeSearch, routeKey, matchesSaved } from "./domain/route-state.js";
+import { parseDay, localDay, routeSearch, routeKey, matchesSaved, tripMatchesRoute, routeChanges } from "./domain/route-state.js";
 import React, { Component, useEffect, useRef, useState } from "react";
 import {connectionAfter} from "./lib/connection-view.js";
 
-//#region TripWiseAI-v7-release/frontend/src/domain/readiness.js
-function tripDocCompletion(t, doc) {
-	const travelers = (t && t.travelers || []).filter((x) => x && x.active !== false), states = t && t.travelerStates || {}, general = !!(t && t.checks && t.checks.docs && t.checks.docs[doc.id]);
-	if (!travelers.length) return {
-		done: general ? 1 : 0,
-		total: 1,
-		all: general
-	};
-	const personalized = travelers.length > 1 || travelers.some((tr) => states[tr.id] && states[tr.id].docs && Object.prototype.hasOwnProperty.call(states[tr.id].docs, doc.id));
-	let done = 0;
-	for (const tr of travelers) {
-		const ds = states[tr.id] && states[tr.id].docs;
-		const v = personalized ? ds && Object.prototype.hasOwnProperty.call(ds, doc.id) ? !!ds[doc.id] : false : general;
-		if (v) done++;
-	}
-	return {
-		done,
-		total: travelers.length,
-		all: done === travelers.length
-	};
-}
-function lodgingCoverage(t) {
-	if (!t.df || !t.dt || t.dt < t.df) return false;
-	let coveredUntil = t.df;
-	const intervals = (t.stays || []).filter((x) => x.done).map((x) => [x.startDate || x.checkIn, x.endDate || x.checkOut]).filter(([a, b]) => a && b && b > a).sort(([a], [b]) => a.localeCompare(b));
-	for (const [start, end] of intervals) {
-		if (start > coveredUntil) break;
-		if (end > coveredUntil) coveredUntil = end;
-	}
-	return coveredUntil >= t.dt;
-}
-function calculateReadiness(t, requiredDocuments = []) {
-	const b = {
-		tickets: true,
-		lodging: true,
-		transport: true,
-		activities: true,
-		docs: true,
-		prep: true,
-		...t.blocksOn,
-		...t.lodgingOff ? { lodging: false } : {}
-	}, checks = t.checks || {}, docChecks = checks.docs || {}, svcChecks = checks.services || {};
-	const docs = b.docs ? requiredDocuments : [], groups = [];
-	const hasFlight = !!t.route || (t.flightJourneys || []).length > 0 || (t.manualFlights || []).length > 0;
-	groups.push({
-		w: 15,
-		items: [["dates", !!t.df && !!t.dt && t.df <= t.dt]]
-	});
-	if (b.tickets) groups.push({
-		w: 25,
-		items: [["tickets", hasFlight && !!checks.tickets]]
-	});
-	if (b.lodging && (!t.df || !t.dt || t.df !== t.dt)) {
-		const stays = t.stays || [], xs = stays.length ? stays.map((x) => ["stay:" + x.id, !!x.done]) : [["lodging", false]];
-		if (stays.length) xs.push(["lodgingCoverage", lodgingCoverage(t)]);
-		if (stopoverNeedsHotel(t.route?.stopover) && !checks.lodgeStop) xs.push(["lodgeStop", false]);
-		groups.push({
-			w: 25,
-			items: xs
-		});
-	}
-	const requiredDocs = docs.filter((d) => d.required !== false);
-	if (b.docs && requiredDocs.length) {
-		const docItems = [];
-		for (const d of requiredDocs) {
-			const c = tripDocCompletion(t, d);
-			for (let i = 0; i < c.total; i++) docItems.push([`doc:${d.id}:${i}`, i < c.done]);
-		}
-		groups.push({
-			w: 25,
-			items: docItems
-		});
-	}
-	if (b.transport && (t.transport || []).length) groups.push({
-		w: 15,
-		items: (t.transport || []).map((x) => ["transport:" + x.id, !!x.done])
-	});
-	const prep = [...(t.custom || []).filter((x) => !x.budgetOnly && x.required !== false).map((x) => ["c:" + x.id, !!x.done]), ...(t.servicesAdded || []).map((id) => ["svc:" + id, !!svcChecks[id]])];
-	if (b.prep && prep.length) groups.push({
-		w: 10,
-		items: prep
-	});
-	const requiredActs = (t.activities || []).filter((x) => x.required === true);
-	if (b.activities && requiredActs.length) groups.push({
-		w: 10,
-		items: requiredActs.map((x) => ["activity:" + x.id, !!x.done])
-	});
-	if (!groups.length) return {
-		done: 0,
-		total: 0,
-		pct: 0
-	};
-	let weight = 0, score = 0, done = 0, total = 0;
-	for (const g of groups) {
-		const n = g.items.length || 1, dn = g.items.filter(([, v]) => v).length;
-		weight += g.w;
-		score += g.w * (dn / n);
-		done += dn;
-		total += g.items.length;
-	}
-	return {
-		done,
-		total,
-		pct: Math.round(score / weight * 100)
-	};
-}
-function tripPhase(t, today = localDay()) {
-	if (t.status === "cancelled") return {
-		key: "cancelled",
-		label: "Отменена"
-	};
-	if (t.status === "completed" || t.dt && t.dt < today) return {
-		key: "completed",
-		label: "Завершена"
-	};
-	if (t.df && t.df <= today && (!t.dt || t.dt >= today)) return {
-		key: "in_trip",
-		label: "В путешествии"
-	};
-	if (!t.df || !t.dt) return {
-		key: "draft",
-		label: "Черновик"
-	};
-	if (t.status === "waiting") return {
-		key: "waiting",
-		label: "Ожидание"
-	};
-	return {
-		key: "preparing",
-		label: "Подготовка"
-	};
-}
-
-//#endregion
+import {tripDocCompletion, tripPhase, calculateReadiness, tripBlocks, lodgingGap, stopoverNeedsHotel, pendingTasks} from "./domain/readiness.js";
+import {isReferralUrl, promoPlace, matchHotelPromos} from "./domain/promos.js";
+import {coverSrc, connectionRisk, orderedRoutes, shiftSearch} from "./domain/travel-view.js";
 //#region TripWiseAI-v7-release/frontend/src/domain/recovery.js
 const _jEq = (a, b) => {
 	try {
@@ -528,44 +397,8 @@ const HOME_ASSETS = {
 		profile: "/graphics/nav/nav-profile.png"
 	}
 };
-const TRIP_COVER_ASSETS = {
-	bali: {
-		src: "/graphics/bali.png",
-		grad: GRAD.ocean,
-		emoji: "🌴",
-		key: "бали"
-	},
-	phuket: {
-		src: "/graphics/phuket.png",
-		grad: GRAD.sunset,
-		emoji: "🌊",
-		key: "пхукет"
-	},
-	tokyo: {
-		src: "/graphics/tokyo.png",
-		grad: GRAD.city,
-		emoji: "🗼",
-		key: "токио"
-	}
-};
-function tripCoverMeta(trip) {
-	const hay = [
-		trip && trip.dcName,
-		trip && trip.destination,
-		trip && trip.country,
-		trip && trip.title
-	].filter(Boolean).join(" ").toLowerCase();
-	if (/бангкок|bangkok|\bbkk\b/i.test(hay+" "+String(trip?.dc||""))) return {src:"/graphics/trip-bangkok.webp",grad:GRAD.ocean,emoji:"",key:"bangkok"};
-	const hit = Object.values(TRIP_COVER_ASSETS).find((x) => hay.includes(x.key));
-	return hit || {
-		src: "/graphics/trip-journey.webp",
-		grad: gradFor(String(trip && (trip.dc || trip.country || trip.id) || "X")),
-		emoji: "✈️",
-		key: ""
-	};
-}
 function TripCover({ trip, height = 104 }) {
-	const meta = tripCoverMeta(trip);
+	const meta = {src:coverSrc(trip), grad:gradFor(String(trip?.dc||"X"))};
 	const label = [trip && (trip.dcName || trip.destination), trip && trip.country].filter(Boolean).join(", ");
 	return <div className="trip-cover" style={{
 		position: "relative",
@@ -598,10 +431,6 @@ function TripCover({ trip, height = 104 }) {
 		gap: 8,
 		color: "#fff"
 	}}>
-      <span style={{
-		fontSize: 20,
-		lineHeight: 1
-	}}>{meta.emoji}</span>
       {label && <span style={{
 		fontSize: 12,
 		fontWeight: 800,
@@ -2190,7 +2019,7 @@ const arrOf = (s) => {
 const legDur = (segs) => (segs || []).filter((s) => s.mode !== "ferry").reduce((s, x) => s + (x.durationMin || 0), 0);
 const legTimeUnverified = (segs) => (segs || []).some(s => s.timingUnverified || (s.transfers || 0) > 0);
 const stopoverText = (stop) => stop.kind === "layover" ? `${hm(stop.waitMin)} ожидания · ${stop.city}` : `${stop.nights} ${plural(stop.nights, "ночь", "ночи", "ночей")} · ${stop.city}`;
-function stopoverNeedsHotel(stop) { return !!stop && stop.kind !== "layover" && Number(stop.nights) > 0; }
+
 const LABELS = {
 	recommended: {
 		t: "Выбор TripWise",
@@ -2893,7 +2722,7 @@ function ScreenHero({ title, sub, image, eyebrow, action, onAction }) {
 	}} />}
   </div>;
 }
-function EmptyState({ icon = "✦", title, sub, action, onAction, compact = false }) {
+function EmptyState({ image, icon = "✦", title, sub, action, onAction, compact = false }) {
 	return <div style={{
 		textAlign: "center",
 		padding: compact ? "18px 12px" : "34px 18px",
@@ -2901,7 +2730,7 @@ function EmptyState({ icon = "✦", title, sub, action, onAction, compact = fals
 		border: `1px solid ${T.line}`,
 		borderRadius: 18
 	}}>
-    <div style={{
+    {image ? <img alt="" loading="lazy" src={image} style={{width:"100%",aspectRatio:"4 / 1",objectFit:"cover",borderRadius:12,marginBottom:10}} /> : <div style={{
 		width: 42,
 		height: 42,
 		borderRadius: 14,
@@ -2911,7 +2740,7 @@ function EmptyState({ icon = "✦", title, sub, action, onAction, compact = fals
 		display: "grid",
 		placeItems: "center",
 		fontSize: 18
-	}}>{icon}</div>
+	}}>{icon}</div>}
     <div style={{
 		fontFamily: "Sora,sans-serif",
 		fontSize: 14,
@@ -3016,16 +2845,6 @@ const promoHeadline = (p) => {
 	if (disc && min) return `−${disc.toLocaleString("ru-RU")} ₽ от ${min.toLocaleString("ru-RU")} ₽`;
 	if (disc) return `−${disc.toLocaleString("ru-RU")} ₽`;
 	return p && p.header || "Промокод";
-};
-const isReferralUrl = (url) => {
-	if (!url) return false;
-	try {
-		const u = new URL(url);
-		if (u.protocol !== "https:" || u.username || u.password) return false;
-		return u.hostname === "tp.media" || [...u.searchParams].some(([k,v]) => /^(ref|refid|aff|affiliate|affiliate_id|partner|partner_id|marker|clickid|subid)$/i.test(k) && v.trim());
-	} catch {
-		return false;
-	}
 };
 function AirportPicker({ title, onPick, onClose }) {
 	const [q, setQ] = useState("");
@@ -3462,28 +3281,28 @@ function Home({ onSearch, onPickDest, goTab, openServices }) {
 		[
 			"Бали",
 			"через Сингапур",
-			"/graphics/bali.png",
+			"/graphics/trip-bali.webp",
 			"SIN",
 			"bali"
 		],
 		[
 			"Токио",
 			"через Сеул",
-			"/graphics/tokyo.png",
+			"/graphics/trip-tokyo.webp",
 			"ICN",
 			"tokyo"
 		],
 		[
 			"Мальдивы",
 			"через Дубай",
-			"/graphics/male.png",
+			"/graphics/trip-maldives.webp",
 			"DXB",
 			"maldives"
 		],
 		[
 			"Пхукет",
 			"через Куала-Лумпур",
-			"/graphics/phuket.png",
+			"/graphics/trip-phuket.webp",
 			"KUL",
 			"phuket"
 		]
@@ -3513,7 +3332,7 @@ function Home({ onSearch, onPickDest, goTab, openServices }) {
 		border: `1px solid ${HOME_T.border}`,
 		backgroundImage: `url(${image})`,
 		backgroundSize: "cover",
-		backgroundPosition: "center",
+		backgroundPosition: "70% center",
 		boxShadow: "inset 0 0 34px rgba(0,0,0,.18)"
 	}}>
     <div style={{
@@ -3893,7 +3712,8 @@ function Skeleton() {
 		animation: "sh 1.3s infinite"
 	}} />;
 }
-function RouteCard({ r, onOpen, liked, onLike, i }) {
+function RouteCard({ query, r, onOpen, liked, onLike, i }) {
+	const risk = connectionRisk(r);
 	const grad = r.badge === "cheapest" ? GRAD.sunset : r.badge === "unexpected" ? GRAD.city : GRAD.night;
 	const dur = legDur(r.segments);
 	const codesOf = (segs) => (segs || []).map((s, idx) => idx === 0 ? [s.fromCode, s.toCode] : [s.toCode]).flat();
@@ -3934,7 +3754,7 @@ function RouteCard({ r, onOpen, liked, onLike, i }) {
 			txt = [durTxt && `${durTxt} в пути`, stopoverText(stop)].filter(Boolean).join(" · ");
 			col = T.green;
 		} else {
-			const trTxt = t > 0 ? `${t} ${plural(t, "пересадка", "пересадки", "пересадок")}${waitMin > 0 ? ` на ${hm(waitMin)}` : ""}` : "прямой";
+			const trTxt = planes.some(s=>s.transferCountKnown===false||s.timingUnverified&&!s.transfers) ? "пересадки не уточнены" : t > 0 ? `${t} ${plural(t, "пересадка", "пересадки", "пересадок")}${waitMin > 0 ? ` на ${hm(waitMin)}` : ""}` : "прямой";
 			txt = durTxt ? `${durTxt} · ${trTxt}` : trTxt;
 		}
 		return <div style={{
@@ -4001,8 +3821,8 @@ function RouteCard({ r, onOpen, liked, onLike, i }) {
           <Icon d={I.chevR} size={16} color={T.violet} />
         </div>
       </div>
-      <Porthole grad={grad} h={84} style={{
-		width: 110,
+      <Porthole image={coverSrc(query)} grad={grad} h={84} style={{
+		width: "30%", maxWidth:110, backgroundPosition:"68% center",
 		borderRadius: 14
 	}} />
     </div>
@@ -4019,10 +3839,10 @@ function RouteCard({ r, onOpen, liked, onLike, i }) {
 		fontSize: 12.5,
 		color: T.text,
 		fontWeight: 600
-	}}>{r.stopover ? `Stopover: ${r.stopover.city}` : r.roundTrip ? "Туда — обратно" : r.transfers ? "С пересадкой" : "Прямой перелёт"}</div><div style={{
+	}}>{r.agent ? "Единый вариант" : r.selfTransfer ? "Самопересадка" : r.roundTrip ? "Туда и обратно" : "В одну сторону"}</div><div style={{
 		fontSize: 12,
 		color: T.subd
-	}}>{r.stopover ? stopoverText(r.stopover) : r.roundTrip ? "время по направлениям выше" : legTimeUnverified(outSegs) ? "Полное время — у продавца" : r.durationMin > 0 ? hm(r.durationMin) : "—"}</div></div>
+	}}>{risk || (query.adults>1 ? `За ${query.adults} взрослых` : "За 1 взрослого")}</div></div>
       <div style={{
 		fontFamily: "Sora,sans-serif",
 		fontWeight: 800,
@@ -4039,41 +3859,32 @@ function RouteCard({ r, onOpen, liked, onLike, i }) {
     </div>
   </div>;
 }
-function Results({ query, routes, loading, error, onRetry, onBack, onEdit, onOpen, isLiked, onLike }) {
-	return <div style={{ animation: "slideIn .18s ease-out" }}>
-    <div style={{
-		display: "flex",
-		alignItems: "center",
-		justifyContent: "space-between",
-		padding: "16px 20px 8px",
-		position: "relative"
-	}}>
-      <div style={{ width: 22 }} />
-      <div style={{
-		position: "absolute",
-		left: 42,
-		right: 42,
-		textAlign: "center",
-		transform: "translateY(-4px)",
-		pointerEvents: "none"
-	}}><div style={{
-		fontFamily: "Sora,sans-serif",
-		fontWeight: 700,
-		color: T.text,
-		fontSize: 15
-	}}>{query.origin} → {query.destName}</div><div style={{
-		fontSize: 12,
-		color: T.subd
-	}}>{query.datesLabel}</div></div>
-      <span onClick={onEdit} className="press" style={{
-		color: T.violet,
-		fontSize: 13,
-		fontWeight: 700,
-		cursor: "pointer",
-		transform: "translateY(1px)",
-		zIndex: 5
-	}}>Изменить</span>
+function Results({ query, form, onShift, routes, loading, error, onRetry, onBack, onEdit, onOpen, isLiked, onLike }) {
+  const [sort,setSort] = useState("best");
+  const visible = orderedRoutes(routes,sort);
+  const chip = active => ({
+    minHeight:40, padding:"7px 11px", borderRadius:14, cursor:"pointer",
+    background:active?GRAD.violet:T.card, color:active?"white":T.text, fontWeight:700,
+    fontSize:12, border:"1px solid "+T.line
+  });
+  return <div style={{ animation:"slideIn .18s ease-out" }}>
+    <div style={{display:"flex",alignItems:"center",gap:8,padding:"14px 18px 8px"}}>
+      <button type="button" aria-label="Назад" style={chip(false)} onClick={onBack}>←</button>
+      <div style={{minWidth:0,flex:1,fontWeight:800,fontSize:15,color:T.text,overflowWrap:"anywhere"}}>
+        {query.origin} → {query.destName}
+        <div style={{fontSize:12,color:T.subd,marginTop:4}}>{query.datesLabel}</div>
+      </div>
+      <button type="button" style={chip(false)} onClick={onEdit}>Изменить</button>
     </div>
+    {!loading && !error && <div style={{display:"flex",gap:6,padding:"6px 20px",flexWrap:"wrap"}}>
+      {[-1,1].map(delta=>{
+        const next=shiftSearch(form,delta);
+        if(!next) return null;
+        return <button type="button" key={delta} style={{...chip(false),flex:"1 1 auto"}} onClick={()=>onShift(next)}>
+          {delta<0?"← ":""}{fmtShort(next.dep)}{next.ret?" — "+fmtShort(next.ret):""}{delta>0?" →":""}
+        </button>
+      })}
+    </div>}
     {error ? <div style={{ padding: "24px 20px" }}><ErrorState title="Не удалось загрузить маршруты" sub="Поиск сохранён. Проверьте соединение и повторите запрос." onRetry={onRetry} /></div> : <>
     <div style={{ padding: "9px 20px 0" }}>
       <div style={{
@@ -4081,13 +3892,14 @@ function Results({ query, routes, loading, error, onRetry, onBack, onEdit, onOpe
 		fontWeight: 800,
 		fontSize: 20,
 		color: T.text
-	}}>{loading ? "Ищем лучшие варианты…" : <>Нашли <span style={{ color: T.violet }}>{routes.length} {plural(routes.length, "вариант", "варианта", "вариантов")}</span> добраться</>}</div>
+	}}>{loading ? "Ищем лучшие варианты…" : routes.length ? <>{routes.length} {plural(routes.length, "маршрут", "маршрута", "маршрутов")}</> : "Попробуйте соседние даты"}</div>
       <div style={{
 		color: T.subd,
 		fontSize: 12.5,
 		marginTop: 4
 	}}>{query.priceNotice || "Цена и наличие мест уточняются при переходе к продавцу."}</div>
     </div>
+    {!loading && routes.length>1 && <div style={{display:"flex",flexWrap:"wrap",padding:"12px 20px 0",gap:6}}>{[["best","Выбор"],["price","Дешевле"],["time","Быстрее"],...(routes.some(r=>r.stopover)?[["stops","Со стоповером"]]:[])].map(([key,title])=><button type="button" key={key} aria-pressed={sort===key} style={chip(sort===key)} onClick={()=>setSort(key)}>{title}</button>)}</div>}
     <div style={{
 		padding: "16px 20px 8px",
 		display: "flex",
@@ -4098,7 +3910,7 @@ function Results({ query, routes, loading, error, onRetry, onBack, onEdit, onOpe
 		0,
 		1,
 		2
-	].map((i) => <Skeleton key={i} />) : routes.length ? routes.map((r, i) => <RouteCard key={r.id} r={r} i={i} liked={isLiked(r)} onLike={onLike} onOpen={() => onOpen(r)} />) : <Empty onEdit={onEdit} />}
+	].map((i) => <Skeleton key={i} />) : visible.length ? visible.map((r, i) => <RouteCard query={query} key={r.id} r={r} i={i} liked={isLiked(r)} onLike={onLike} onOpen={() => onOpen(r)} />) : <Empty onEdit={onEdit} />}
     </div></>}
   </div>;
 }
@@ -4108,7 +3920,7 @@ function Empty({ onEdit, children }) {
 		fontSize: 13,
 		color: T.sub,
 		lineHeight: 1.5
-	}}>{children}</div> : <EmptyState icon="⌕" title="Подходящего маршрута пока нет" sub="Измените даты, аэропорты или количество пассажиров — текущий поиск останется сохранён." action="Изменить параметры" onAction={onEdit} />;
+	}}>{children}</div> : <EmptyState image="/graphics/trip-flights.webp" title="Подходящего маршрута пока нет" sub="Измените даты, аэропорты или количество пассажиров — текущий поиск останется сохранён." action="Изменить параметры" onAction={onEdit} />;
 }
 function ServiceLogo({ id, name }) {
 	return <div style={{
@@ -4195,7 +4007,7 @@ function Detail({ r, query, onBack, onEdit, liked, onLike, onShare, goHotels, on
 		borderRadius: 22,
 		overflow: "hidden",
 		height: 150,
-		background: GRAD.sunset,
+		background: `url("${coverSrc(query)}") center/cover,${GRAD.sunset}`,
 		padding: 16,
 		display: "flex",
 		flexDirection: "column",
@@ -4273,7 +4085,7 @@ function Detail({ r, query, onBack, onEdit, liked, onLike, onShare, goHotels, on
 			paddingBottom: 2
 		}}>
           {chips.map((p) => <div key={p.serviceId} onClick={() => {
-			trackGoal("hotel_partner_click", {
+			trackGoal("hotel_offer_view", {
 				partner: p.serviceId,
 				country: query.destCountry || "",
 				city: query.destName || ""
@@ -4425,7 +4237,7 @@ function Detail({ r, query, onBack, onEdit, liked, onLike, onShare, goHotels, on
 		fontSize: 12,
 		color: T.subd
 	}}>{s.flightNumber || (s.mode === "ferry" ? "Паром" : "номер рейса — в билете")}</div></div>
-              {s.mode === "ferry" ? <Badge label="паром" color={T.cyan} /> : r.segments.length === 1 && (s.transfers || 0) === 0 ? <Badge label="Прямой рейс" color={T.green} /> : r.segments.length === 1 ? null : <Badge label={`Рейс ${i + 1}`} color={T.violet} />}
+              {s.mode === "ferry" ? <Badge label="паром" color={T.cyan} /> : r.segments.length === 1 && !s.timingUnverified && (s.transfers || 0) === 0 ? <Badge label="Прямой рейс" color={T.green} /> : r.segments.length === 1 ? null : <Badge label={`Рейс ${i + 1}`} color={T.violet} />}
             </div>
             <div style={{
 		display: "flex",
@@ -4450,13 +4262,13 @@ function Detail({ r, query, onBack, onEdit, liked, onLike, onShare, goHotels, on
 		height: 1,
 		background: T.line,
 		margin: "5px 0"
-	}} />{(s.transfers || 0) > 0 ? `${s.transfers} ${s.transfers === 1 ? "пересадка" : "пересадки"}` : "прямой"}</div>
+	}} />{(s.transfers || 0) > 0 ? `${s.transfers} ${s.transfers === 1 ? "пересадка" : "пересадки"}` : s.timingUnverified ? "уточните пересадки" : "прямой"}</div>
               <div style={{ textAlign: "right" }}><div style={{
 		fontFamily: "Sora,sans-serif",
 		fontWeight: 800,
 		color: T.text,
 		fontSize: 16
-	}}>{arrOf(s)}</div><div style={{
+	}}>{arrOf(s)}{s.arriveLocalDate && s.arriveLocalDate !== s.departISO?.slice(0,10) && <small style={{display:"block",fontSize:12,color:T.cyan}}>{fmtShort(parseDay(s.arriveLocalDate))}</small>}</div><div style={{
 		fontSize: 12,
 		color: T.subd
 	}}>{s.toCode}</div></div>
@@ -8102,6 +7914,10 @@ function DocWizard({ doc, onClose, setToast, savedId, onSaved, fullScreen = fals
 			}, 1e5);
 			// Do not retain a second, base64-encoded copy of the passport form in React state.
 			const { files = [], ...receipt } = result;
+			if (delivery === "telegram" && result.ok && !["pdf","docx"].every(format=>files.some(f=>f.format===format && f.sent===true))) {
+				throw Error("incomplete receipt");
+			}
+			if (receipt.error==="timeout") receipt.error=delivery==="telegram"?"Доставка не подтверждена. Проверьте чат, прежде чем повторять отправку.":"Скачивание заняло слишком долго. Повторите попытку.";
 			setExportResult({ ...receipt, files: files.map(({ format, name, sent, status }) => ({ format, name, sent, status })) });
 			if (delivery === "download" && result.ok) {
 				if (!files.length || files.some(f => !f.base64 || !f.name)) throw Error("missing download");
@@ -8337,6 +8153,7 @@ function DocWizard({ doc, onClose, setToast, savedId, onSaved, fullScreen = fals
 			...ans,
 			[k]: v
 		};
+		setExportResult(null);
 		setAns(next);
 		persist(next, mode === "result" ? "ready" : "draft");
 	};
@@ -8734,6 +8551,7 @@ function DocWizard({ doc, onClose, setToast, savedId, onSaved, fullScreen = fals
 			cursor: "pointer"
 		}}>Скопировать всё</div>
       </div>
+      <p style={{fontSize:13,color:T.sub,lineHeight:1.45}}>{["jp_form","jvisa"].includes(doc.id) ? "PDF — частично заполненный бланк Японии. Word — список ответов для сверки." : doc.id==="tdac" ? "Инструкция со снимком первого экрана TDAC и вашими ответами. Перенесите их на официальный сайт." : "PDF и Word с вашими ответами для проверки. Это не подача заявления."}</p>
       <button disabled={exportBusy} onClick={() => exportDocument()} style={{
 			width: "100%",
 			background: GRAD.cta,
@@ -8745,7 +8563,7 @@ function DocWizard({ doc, onClose, setToast, savedId, onSaved, fullScreen = fals
 			gap: 8,
 			marginTop: 8
 		}}><button disabled={exportBusy} onClick={() => exportDocument("download", "pdf")} style={{ flex: 1 }}>Скачать PDF</button><button disabled={exportBusy} onClick={() => exportDocument("download", "docx")} style={{ flex: 1 }}>Скачать Word</button></div>
-      {exportResult?.ok && exportResult.missing?.length > 0 && <p role="status" style={{color:T.gold,fontSize:13}}>Файл — черновик. Не заполнены обязательные поля ({exportResult.missing.length}): {exportResult.missing.slice(0,3).join(", ")}{exportResult.missing.length > 3 ? " и другие" : ""}.</p>}
+      {exportResult?.missing?.length > 0 && <p role="status" style={{color:T.gold,fontSize:13}}>Файл — черновик. Не заполнены обязательные поля ({exportResult.missing.length}): {exportResult.missing.slice(0,3).join(", ")}{exportResult.missing.length > 3 ? " и другие" : ""}.</p>}
       {exportResult && !exportResult.ok && <div role="status" style={{
 			color: T.gold,
 			fontSize: 13,
@@ -8958,16 +8776,6 @@ function DocWizard({ doc, onClose, setToast, savedId, onSaved, fullScreen = fals
     {fullScreen && AiBar({ fixed: true })}
   </Wrap>;
 }
-const tripBlocks = (t) => ({
-	tickets: true,
-	lodging: true,
-	transport: true,
-	activities: true,
-	docs: true,
-	prep: true,
-	...t && t.blocksOn || {},
-	...t && t.lodgingOff ? { lodging: false } : {}
-});
 const normCountry = (v) => String(v || "").trim().toLowerCase().replace(/ё/g, "е");
 const isDomesticTrip = (t) => {
 	if (!t) return false;
@@ -9065,7 +8873,7 @@ function nextAction(t) {
 		act: "docs",
 		tone: "#f59640"
 	};
-	if (!t.df || !t.dt) return {
+	if (!t.df || !t.dt || t.dt<t.df) return {
 		block: "overview",
 		title: "Укажите даты поездки",
 		sub: "Начало и окончание нужны для плана",
@@ -9116,24 +8924,18 @@ function nextAction(t) {
 			act: null,
 			tone: T.violet
 		};
-		if (t.df !== t.dt && !lodgingCoverage(t)) return {
+		const gap = lodgingGap(t);
+		if (gap) return {
 			block: "lodging",
 			title: "Проверьте ночи без жилья",
-			sub: "Подтверждённые брони не покрывают весь период поездки",
+			sub: `Нет подтверждённой брони: ${fmtShort(parseDay(gap.from))} — ${fmtShort(parseDay(gap.to))}`,
 			btn: "К жилью",
 			act: "hotels",
 			tone: T.violet
 		};
-		if (!(t.stays || []).length && stopoverNeedsHotel(t.route?.stopover) && !checks.lodgeStop) return {
-			block: "lodging",
-			title: "Нужно жильё на пересадке",
-			sub: "в маршруте есть ночная остановка",
-			btn: "К отелям",
-			act: "hotels",
-			tone: T.violet
-		};
+
 	}
-	const transport = (t.transport || []).find((x) => !x.done);
+	const {transport, activity, custom, service:sun} = pendingTasks(t);
 	if (transport) return {
 		block: "transport",
 		title: `Транспорт: ${transport.name}`,
@@ -9142,7 +8944,7 @@ function nextAction(t) {
 		act: null,
 		tone: T.cyan
 	};
-	const activity = (t.activities || []).find((x) => !x.done);
+	
 	if (activity) return {
 		block: "activities",
 		title: `Решите: ${activity.name}`,
@@ -9151,7 +8953,7 @@ function nextAction(t) {
 		act: null,
 		tone: T.cyan
 	};
-	const custom = (t.custom || []).find((x) => !x.done);
+	
 	if (custom) return {
 		block: "prep",
 		title: custom.name,
@@ -9160,7 +8962,7 @@ function nextAction(t) {
 		act: null,
 		tone: T.cyan
 	};
-	const sun = (t.servicesAdded || []).find((id) => !svcChecks[id]);
+	
 	if (sun) {
 		const s = EXTRA_SERVICES.find((x) => x.id === sun);
 		return {
@@ -9428,7 +9230,7 @@ function tripTimeline(t) {
 		if (!x) return;
 		const date = String(x.departISO || x.date || "").slice(0, 10), time = (x.departTime || x.departHM || String(x.departISO || "").slice(11, 16) || "").slice(0, 5);
 		if (!date) return;
-		const arriveDate = String(x.arriveISO || "").slice(0, 10), arriveTime = (x.arriveTime || x.arriveHM || String(x.arriveISO || "").slice(11, 16) || "").slice(0, 5);
+		const arriveDate = String(x.arriveLocalDate || x.arriveISO || "").slice(0, 10), arriveTime = (x.arriveTime || x.arriveHM || String(x.arriveISO || "").slice(11, 16) || "").slice(0, 5);
 		add({
 			id: `fl-${src}-${idx}`,
 			type: "flight",
@@ -11349,7 +11151,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 		position: "relative",
 		borderRadius: 22,
 		overflow: "hidden",
-		background: gradFor(t.dc),
+		background: `linear-gradient(90deg,#05091cc9,transparent),url("${coverSrc(t)}") center/cover,${gradFor(t.dc)}`,
 		padding: 16,
 		minHeight: 128,
 		display: "flex",
@@ -13393,1046 +13195,6 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 	}}><Icon d={I.arrow} size={16} color="#fff" /></div></div></Overlay>}
   </div>;
 }
-function TripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onFindTickets, goHotels, goDocs, setToast }) {
-	const bOn = tripBlocks(t);
-	const docs = bOn.docs ? tripDocs(t) : [];
-	const p = tripProgress(t), act = nextAction(t), d = daysTo(t.df);
-	const [blk, setBlk] = useState(initialBlk || "overview");
-	const [menu, setMenu] = useState(false);
-	const [nameDraft, setNameDraft] = useState(t.title);
-	const [svcPick, setSvcPick] = useState(false);
-	const [addCustom, setAddCustom] = useState(false);
-	const [customDraft, setCustomDraft] = useState("");
-	const upd = (fn) => onUpdate(t.id, fn);
-	const nightsAll = t.df && t.dt ? Math.max(1, Math.round((new Date(t.dt) - new Date(t.df)) / 864e5)) : null;
-	const stopN = stopoverNeedsHotel(t.route?.stopover) ? t.route.stopover.nights : 0;
-	const nightsMain = nightsAll != null ? Math.max(1, nightsAll - stopN) : null;
-	const lodgeOn = bOn.lodging && !t.lodgingOff;
-	const lodgeTotal = 1 + Number(stopoverNeedsHotel(t.route?.stopover));
-	const lodgeDone = (t.checks.lodgeMain ? 1 : 0) + (stopoverNeedsHotel(t.route?.stopover) && t.checks.lodgeStop ? 1 : 0);
-	const docsDone = docs.filter((x) => t.checks.docs[x.id]).length;
-	const svcAdded = t.servicesAdded || [];
-	const svcDone = svcAdded.filter((id) => t.checks.services[id]).length;
-	const custom = t.custom || [];
-	const extrasOn = !!bOn.extras || svcAdded.length > 0 || custom.length > 0;
-	const extrasDone = svcDone + custom.filter((c) => c.done).length;
-	const extrasTotal = svcAdded.length + custom.length;
-	const TABS = [
-		[
-			"overview",
-			"Обзор",
-			I.grid,
-			null
-		],
-		...bOn.tickets ? [[
-			"tickets",
-			"Билеты",
-			I.plane,
-			t.route ? t.checks.tickets ? "done" : "part" : "none"
-		]] : [],
-		...lodgeOn ? [[
-			"lodging",
-			"Жильё",
-			I.hotel,
-			lodgeDone === lodgeTotal ? "done" : lodgeDone ? "part" : "none"
-		]] : [],
-		...bOn.docs ? [[
-			"docs",
-			"Документы",
-			I.doc,
-			docs.length && docsDone === docs.length ? "done" : docsDone ? "part" : "none"
-		]] : [],
-		...extrasOn ? [[
-			"extras",
-			"Сборы",
-			I.bag,
-			extrasTotal && extrasDone === extrasTotal ? "done" : extrasDone ? "part" : "none"
-		]] : []
-	];
-	const vblk = TABS.some((x) => x[0] === blk) ? blk : "overview";
-	const runAct = () => {
-		if (act.act === "search") onFindTickets(t);
-		else if (act.act === "hotels") goHotels();
-		else if (act.act === "services") setBlk(extrasOn ? "extras" : "overview");
-		else if (act.block && TABS.some((x) => x[0] === act.block)) setBlk(act.block);
-	};
-	const Mark = ({ s }) => s === "done" ? <span style={{
-		width: 15,
-		height: 15,
-		borderRadius: 999,
-		background: T.green + "26",
-		border: `1px solid ${T.green}`,
-		display: "grid",
-		placeItems: "center",
-		flexShrink: 0
-	}}><Icon d={I.check} size={9} color={T.green} /></span> : s === "part" ? <span style={{
-		width: 7,
-		height: 7,
-		borderRadius: 999,
-		background: T.violet,
-		flexShrink: 0
-	}} /> : null;
-	const toggleDoc = (id) => upd((x) => ({
-		...x,
-		checks: {
-			...x.checks,
-			docs: {
-				...x.checks.docs,
-				[id]: !x.checks.docs[id]
-			}
-		}
-	}));
-	const toggleSvc = (id) => upd((x) => ({
-		...x,
-		checks: {
-			...x.checks,
-			services: {
-				...x.checks.services,
-				[id]: !x.checks.services[id]
-			}
-		}
-	}));
-	const toggleCustom = (id) => upd((x) => ({
-		...x,
-		custom: (x.custom || []).map((c) => c.id === id ? {
-			...c,
-			done: !c.done
-		} : c)
-	}));
-	const addItem = (name) => {
-		const v = String(name || "").trim();
-		if (!v) return;
-		if (custom.some((c) => c.name === v)) {
-			setToast("Уже в списке");
-			return;
-		}
-		upd((x) => ({
-			...x,
-			custom: [...x.custom || [], {
-				id: "c" + Date.now(),
-				name: v,
-				done: false
-			}]
-		}));
-	};
-	const enableBlock = (k) => {
-		if (t._viewer && !t._viewer.isCreator) return;
-		upd((x) => ({
-			...x,
-			blocksOn: {
-				...tripBlocks(x),
-				[k]: true
-			},
-			...k === "lodging" ? { lodgingOff: false } : {}
-		}));
-		setToast("Раздел добавлен");
-	};
-	const insTap = () => {
-		if (extrasOn) setBlk("extras");
-		else setSvcPick(true);
-	};
-	const docTap = (doc) => {
-		if (doc.id === "ins") insTap();
-		else goDocs(doc.id);
-	};
-	return <div style={{
-		animation: "slideIn .18s ease-out",
-		paddingBottom: 8
-	}}>
-    <div style={{ padding: "12px 20px 0" }}>
-      <div style={{
-		position: "relative",
-		borderRadius: 20,
-		overflow: "hidden",
-		background: gradFor(t.dc),
-		padding: 14,
-		minHeight: 84,
-		display: "flex",
-		flexDirection: "column",
-		justifyContent: "flex-end"
-	}}>
-        <div style={{
-		position: "absolute",
-		inset: 0,
-		background: "linear-gradient(transparent,rgba(5,5,20,.72))"
-	}} />
-        <div onClick={() => {
-		const on = !t.notify;
-		upd((x) => ({
-			...x,
-			notify: on
-		}));
-		setToast(on ? "Напоминания по поездке включены" : "Напоминания выключены");
-	}} className="press" style={{
-		position: "absolute",
-		top: 10,
-		right: 50,
-		width: 32,
-		height: 32,
-		borderRadius: 999,
-		background: t.notify ? "rgba(124,92,255,.75)" : "rgba(8,8,22,.55)",
-		border: `1px solid ${t.notify ? "rgba(124,92,255,.9)" : "rgba(255,255,255,.22)"}`,
-		display: "grid",
-		placeItems: "center",
-		cursor: "pointer"
-	}} title="Напоминания о дедлайнах">
-          <span style={{ fontSize: 15 }}>{t.notify ? "🔔" : "🔕"}</span>
-        </div>
-        <div onClick={() => {
-		setMenu(!menu);
-		setNameDraft(t.title);
-	}} className="press" style={{
-		position: "absolute",
-		top: 10,
-		right: 10,
-		width: 32,
-		height: 32,
-		borderRadius: 999,
-		background: "rgba(8,8,22,.55)",
-		border: "1px solid rgba(255,255,255,.22)",
-		display: "grid",
-		placeItems: "center",
-		color: "#fff",
-		fontWeight: 800,
-		letterSpacing: 1.5,
-		cursor: "pointer",
-		fontSize: 15
-	}}>⋯</div>
-        <div style={{ position: "relative" }}>
-          {t.route && t.route.stopover && <span style={{
-		display: "inline-block",
-		fontSize: 12,
-		fontWeight: 800,
-		letterSpacing: .4,
-		color: "#fff",
-		background: "rgba(124,92,255,.9)",
-		borderRadius: 999,
-		padding: "3px 9px",
-		marginBottom: 6
-	}}>СТОПОВЕР · {stopoverText(t.route.stopover)}</span>}
-          <div style={{
-		fontFamily: "Sora,sans-serif",
-		fontWeight: 800,
-		fontSize: 19,
-		color: "#fff"
-	}}>{t.title}</div>
-          <div style={{
-		fontSize: 12,
-		color: "rgba(255,255,255,.85)"
-	}}>{t.dcName}{t.country && t.country !== t.dcName ? `, ${t.country}` : ""}{t.df ? ` · ${fmtShort(parseDay(t.df))}` : ""}{t.dt ? ` — ${fmtShort(parseDay(t.dt))}` : ""}{d != null && d > 0 ? ` · через ${d} дн.` : ""}{t.adults > 1 ? ` · ${t.adults} чел.` : ""}</div>
-        </div>
-      </div>
-      {menu && <div style={{
-		background: T.card2,
-		border: `1px solid ${T.line}`,
-		borderRadius: 14,
-		padding: 12,
-		marginTop: 10
-	}}>
-        <div style={{
-		fontSize: 12,
-		color: T.subd,
-		marginBottom: 6
-	}}>Название поездки</div>
-        <input value={nameDraft} onChange={(e) => setNameDraft(e.target.value)} style={{
-		width: "100%",
-		background: T.card,
-		border: `1px solid ${T.line}`,
-		borderRadius: 10,
-		padding: "9px 10px",
-		color: T.text,
-		fontSize: 14,
-		outline: "none",
-		boxSizing: "border-box"
-	}} />
-        <div style={{
-		display: "flex",
-		gap: 8,
-		marginTop: 10
-	}}>
-          <div onClick={() => {
-		upd((x) => ({
-			...x,
-			title: nameDraft || x.title
-		}));
-		setMenu(false);
-		setToast("Сохранено");
-	}} className="press" style={{
-		flex: 1,
-		textAlign: "center",
-		background: T.violet + "22",
-		border: `1px solid ${T.violet}55`,
-		borderRadius: 10,
-		padding: 8,
-		color: T.violet,
-		fontSize: 12.5,
-		fontWeight: 700,
-		cursor: "pointer"
-	}}>Сохранить</div>
-          <div onClick={() => {
-		onDelete(t.id);
-	}} className="press" style={{
-		flex: 1,
-		textAlign: "center",
-		background: "#ff6db01a",
-		border: "1px solid #ff6db055",
-		borderRadius: 10,
-		padding: 8,
-		color: "#ff6db0",
-		fontSize: 12.5,
-		fontWeight: 700,
-		cursor: "pointer"
-	}}>Удалить поездку</div>
-        </div>
-      </div>}
-      <div style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 10,
-		margin: "12px 2px 12px"
-	}}>
-        <div style={{
-		flex: 1,
-		height: 7,
-		borderRadius: 4,
-		background: "rgba(255,255,255,.08)"
-	}}><div style={{
-		width: p.pct + "%",
-		height: 7,
-		borderRadius: 4,
-		background: GRAD.cta
-	}} /></div>
-        <span style={{
-		fontSize: 12,
-		color: T.subd,
-		whiteSpace: "nowrap"
-	}}>{p.done} из {p.total} · {p.pct}%</span>
-      </div>
-      <div className="carousel" style={{
-		display: "flex",
-		gap: 8,
-		overflowX: "auto",
-		paddingBottom: 4,
-		marginBottom: 10
-	}}>
-        {TABS.map(([k, label, ic, st]) => <div key={k} onClick={() => setBlk(k)} className="press" style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 6,
-		padding: "8px 11px",
-		borderRadius: 12,
-		border: `1px solid ${vblk === k ? T.violet : T.line}`,
-		background: vblk === k ? T.violet + "16" : T.card,
-		cursor: "pointer",
-		flexShrink: 0
-	}}>
-            <Icon d={ic} size={15} color={vblk === k ? T.violet : T.subd} />
-            <span style={{
-		fontSize: 12.5,
-		fontWeight: 700,
-		color: vblk === k ? T.violet : T.text,
-		whiteSpace: "nowrap"
-	}}>{label}</span>
-            <Mark s={st} />
-          </div>)}
-      </div>
-      {vblk === "overview" && <>
-        <div style={{
-		background: T.card,
-		border: `1.5px solid ${act.tone || T.violet}66`,
-		borderRadius: 16,
-		padding: 12,
-		marginBottom: 10
-	}}>
-          <span style={{
-		fontSize: 12,
-		fontWeight: 800,
-		color: act.tone || T.violet,
-		background: (act.tone || T.violet) + "1c",
-		borderRadius: 999,
-		padding: "3px 8px",
-		letterSpacing: .3
-	}}>СЛЕДУЮЩЕЕ ДЕЙСТВИЕ</span>
-          <div style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 10,
-		marginTop: 9
-	}}>
-            <div style={{ flex: 1 }}><div style={{
-		fontSize: 14,
-		fontWeight: 700,
-		color: T.text
-	}}>{act.title}</div><div style={{
-		fontSize: 12,
-		color: T.subd,
-		marginTop: 2
-	}}>{act.sub}</div></div>
-            {act.btn && <div onClick={runAct} className="press" style={{
-		background: GRAD.cta,
-		borderRadius: 11,
-		padding: "9px 13px",
-		color: "#fff",
-		fontSize: 12.5,
-		fontWeight: 800,
-		cursor: "pointer",
-		whiteSpace: "nowrap"
-	}}>{act.btn || "Открыть"}</div>}
-          </div>
-        </div>
-        <div style={{
-		background: T.card,
-		border: `1px solid ${T.line}`,
-		borderRadius: 16,
-		padding: "4px 12px",
-		marginBottom: 10
-	}}>
-          <div style={{
-		fontSize: 13.5,
-		fontWeight: 800,
-		color: T.text,
-		fontFamily: "Sora,sans-serif",
-		padding: "10px 0 4px"
-	}}>Ваши задачи</div>
-          {bOn.tickets && (t.route ? <div style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 9,
-		padding: "9px 0",
-		borderTop: `1px solid ${T.line}`
-	}}>
-              <Check on={t.checks.tickets} onClick={() => upd((x) => ({
-		...x,
-		checks: {
-			...x.checks,
-			tickets: !x.checks.tickets
-		}
-	}))} />
-              <div onClick={() => setBlk("tickets")} className="press" style={{
-		flex: 1,
-		minWidth: 0,
-		cursor: "pointer"
-	}}><div style={{
-		fontSize: 12.5,
-		fontWeight: 600,
-		color: T.text
-	}}>Билеты</div><div style={{
-		fontSize: 12,
-		color: T.subd
-	}}>{t.route.codes}</div></div>
-              {t.checks.tickets && <span style={{
-		fontSize: 12,
-		fontWeight: 700,
-		color: T.green
-	}}>куплены</span>}
-            </div> : <div style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 9,
-		padding: "9px 0",
-		borderTop: `1px solid ${T.line}`
-	}}>
-              <div style={{
-		width: 22,
-		height: 22,
-		borderRadius: 7,
-		border: `1.5px dashed ${T.line}`,
-		flexShrink: 0
-	}} />
-              <div onClick={() => onFindTickets(t)} className="press" style={{
-		flex: 1,
-		cursor: "pointer"
-	}}><div style={{
-		fontSize: 12.5,
-		fontWeight: 600,
-		color: T.text
-	}}>Найти билеты</div><div style={{
-		fontSize: 12,
-		color: T.subd
-	}}>маршрут пока не выбран</div></div>
-              <Icon d={I.chevR} size={14} color={T.subd} />
-            </div>)}
-          {lodgeOn && <>
-            <div style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 9,
-		padding: "9px 0",
-		borderTop: `1px solid ${T.line}`
-	}}>
-              <Check on={t.checks.lodgeMain} onClick={() => upd((x) => ({
-		...x,
-		checks: {
-			...x.checks,
-			lodgeMain: !x.checks.lodgeMain
-		}
-	}))} />
-              <div onClick={() => setBlk("lodging")} className="press" style={{
-		flex: 1,
-		cursor: "pointer",
-		fontSize: 12.5,
-		fontWeight: 600,
-		color: T.text
-	}}>Отель: {t.dcName}{nightsMain != null ? ` · ${nightsMain} ноч.` : ""}</div>
-            </div>
-            {stopoverNeedsHotel(t.route?.stopover) && <div style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 9,
-		padding: "9px 0",
-		borderTop: `1px solid ${T.line}`
-	}}>
-              <Check on={t.checks.lodgeStop} onClick={() => upd((x) => ({
-		...x,
-		checks: {
-			...x.checks,
-			lodgeStop: !x.checks.lodgeStop
-		}
-	}))} />
-              <div onClick={() => setBlk("lodging")} className="press" style={{
-		flex: 1,
-		cursor: "pointer",
-		fontSize: 12.5,
-		fontWeight: 600,
-		color: T.text
-	}}>Отель в {prep(t.route.stopover.city)} · {t.route.stopover.nights} ноч.</div>
-            </div>}
-          </>}
-          {docs.map((doc) => {
-		const st = docStatus(doc, t.df);
-		return <div key={doc.id} style={{
-			display: "flex",
-			alignItems: "center",
-			gap: 9,
-			padding: "9px 0",
-			borderTop: `1px solid ${T.line}`
-		}}>
-              <Check on={!!t.checks.docs[doc.id]} onClick={() => toggleDoc(doc.id)} />
-              <div onClick={() => docTap(doc)} className="press" style={{
-			flex: 1,
-			minWidth: 0,
-			cursor: "pointer",
-			fontSize: 12.5,
-			fontWeight: 600,
-			color: st.key === "early" ? T.subd : T.text,
-			lineHeight: 1.25
-		}}>{doc.name}</div>
-              {t.checks.docs[doc.id] ? <span style={{
-			fontSize: 12,
-			fontWeight: 700,
-			color: T.green
-		}}>готово</span> : <TimeBadge st={st} />}
-            </div>;
-	})}
-          {svcAdded.map((id) => {
-		const s = EXTRA_SERVICES.find((x) => x.id === id);
-		if (!s) return null;
-		return <div key={id} style={{
-			display: "flex",
-			alignItems: "center",
-			gap: 9,
-			padding: "9px 0",
-			borderTop: `1px solid ${T.line}`
-		}}>
-              <Check on={!!t.checks.services[id]} onClick={() => toggleSvc(id)} />
-              <div onClick={() => setBlk("extras")} className="press" style={{
-			flex: 1,
-			cursor: "pointer",
-			fontSize: 12.5,
-			fontWeight: 600,
-			color: T.text
-		}}>{s.title}</div>
-              {t.checks.services[id] && <span style={{
-			fontSize: 12,
-			fontWeight: 700,
-			color: T.green
-		}}>готово</span>}
-            </div>;
-	})}
-          {custom.map((c) => <div key={c.id} style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 9,
-		padding: "9px 0",
-		borderTop: `1px solid ${T.line}`
-	}}>
-              <Check on={!!c.done} onClick={() => toggleCustom(c.id)} />
-              <div style={{
-		flex: 1,
-		fontSize: 12.5,
-		fontWeight: 600,
-		color: T.text
-	}}>{c.name}</div>
-              <span onClick={() => upd((x) => ({
-		...x,
-		custom: (x.custom || []).filter((y) => y.id !== c.id)
-	}))} className="press" style={{
-		color: T.subd,
-		fontSize: 15,
-		cursor: "pointer",
-		padding: "0 4px"
-	}}>×</span>
-            </div>)}
-          {}
-          <div style={{
-		display: "flex",
-		gap: 6,
-		padding: "10px 0",
-		borderTop: `1px solid ${T.line}`,
-		flexWrap: "wrap"
-	}}>
-            {!bOn.tickets && <span onClick={() => enableBlock("tickets")} className="press" style={{
-		fontSize: 12,
-		fontWeight: 700,
-		color: T.violet,
-		border: `1px dashed ${T.violet}66`,
-		background: T.violet + "0d",
-		borderRadius: 999,
-		padding: "5px 11px",
-		cursor: "pointer"
-	}}>＋ Билеты</span>}
-            {!lodgeOn && <span onClick={() => enableBlock("lodging")} className="press" style={{
-		fontSize: 12,
-		fontWeight: 700,
-		color: T.violet,
-		border: `1px dashed ${T.violet}66`,
-		background: T.violet + "0d",
-		borderRadius: 999,
-		padding: "5px 11px",
-		cursor: "pointer"
-	}}>＋ Жильё</span>}
-            {!bOn.docs && <span onClick={() => enableBlock("docs")} className="press" style={{
-		fontSize: 12,
-		fontWeight: 700,
-		color: T.violet,
-		border: `1px dashed ${T.violet}66`,
-		background: T.violet + "0d",
-		borderRadius: 999,
-		padding: "5px 11px",
-		cursor: "pointer"
-	}}>＋ Документы</span>}
-            {!extrasOn && <span onClick={() => {
-		enableBlock("extras");
-		setBlk("extras");
-	}} className="press" style={{
-		fontSize: 12,
-		fontWeight: 700,
-		color: T.violet,
-		border: `1px dashed ${T.violet}66`,
-		background: T.violet + "0d",
-		borderRadius: 999,
-		padding: "5px 11px",
-		cursor: "pointer"
-	}}>＋ Сборы</span>}
-            {extrasOn && <span onClick={() => setBlk("extras")} className="press" style={{
-		fontSize: 12,
-		fontWeight: 700,
-		color: T.subd,
-		border: `1px dashed ${T.line}`,
-		borderRadius: 999,
-		padding: "5px 11px",
-		cursor: "pointer"
-	}}>＋ Пункт в сборы</span>}
-          </div>
-        </div>
-        {}
-        <div onClick={() => setSvcPick(true)} className="press" style={{
-		borderRadius: 16,
-		padding: 14,
-		marginBottom: 10,
-		cursor: "pointer",
-		background: "linear-gradient(120deg,#233a7d,#3b2a86)"
-	}}>
-          <div style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 12
-	}}>
-            <div style={{
-		width: 40,
-		height: 40,
-		borderRadius: 12,
-		background: "rgba(255,255,255,.14)",
-		display: "grid",
-		placeItems: "center"
-	}}><Icon d={I.shield} size={19} color="#fff" /></div>
-            <div style={{ flex: 1 }}><div style={{
-		fontSize: 14,
-		fontWeight: 800,
-		color: "#fff",
-		fontFamily: "Sora,sans-serif"
-	}}>Оформите страховку, eSIM или бизнес-зал</div><div style={{
-		fontSize: 12,
-		color: "rgba(255,255,255,.8)",
-		marginTop: 2
-	}}>Добавьте к поездке — напомним оформить вовремя</div></div>
-            <Icon d={I.arrow} size={17} color="#fff" />
-          </div>
-        </div>
-      </>}
-      {vblk !== "overview" && <div style={{
-		background: T.card,
-		border: `1px solid ${T.line}`,
-		borderRadius: 16,
-		padding: 12,
-		marginBottom: 12
-	}}>
-        {vblk === "tickets" && (t.route ? <>
-          <div style={{
-		fontSize: 13,
-		fontWeight: 700,
-		color: T.text
-	}}>{t.route.codes}</div>
-          <div style={{
-		fontSize: 12,
-		color: T.subd,
-		marginTop: 2
-	}}>{t.route.stopover ? `${stopoverText(t.route.stopover)} · ` : ""}{rub(t.route.total)}</div>
-          <div style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 9,
-		marginTop: 12,
-		borderTop: `1px solid ${T.line}`,
-		paddingTop: 12
-	}}>
-            <Check on={t.checks.tickets} onClick={() => upd((x) => ({
-		...x,
-		checks: {
-			...x.checks,
-			tickets: !x.checks.tickets
-		}
-	}))} />
-            <span style={{
-		fontSize: 13,
-		color: T.text,
-		flex: 1
-	}}>Билеты куплены</span>
-            <span onClick={() => onFindTickets(t)} className="press" style={{
-		fontSize: 12,
-		color: T.violet,
-		fontWeight: 700,
-		cursor: "pointer"
-	}}>Искать снова</span>
-          </div>
-        </> : <div onClick={() => onFindTickets(t)} className="press" style={{
-		textAlign: "center",
-		background: T.violet + "22",
-		border: `1px solid ${T.violet}55`,
-		borderRadius: 10,
-		padding: 9,
-		color: T.violet,
-		fontSize: 13,
-		fontWeight: 700,
-		cursor: "pointer"
-	}}>Найти билеты</div>)}
-        {vblk === "lodging" && <>
-          <div style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 9,
-		padding: "4px 0 8px"
-	}}>
-            <Check on={t.checks.lodgeMain} onClick={() => upd((x) => ({
-		...x,
-		checks: {
-			...x.checks,
-			lodgeMain: !x.checks.lodgeMain
-		}
-	}))} />
-            <span style={{
-		fontSize: 13,
-		color: T.text,
-		flex: 1
-	}}>Отель: {t.dcName}{nightsMain != null ? ` · ${nightsMain} ноч.` : ""}</span>
-            <span onClick={goHotels} className="press" style={{
-		fontSize: 12,
-		color: T.violet,
-		fontWeight: 700,
-		cursor: "pointer"
-	}}>Подобрать</span>
-          </div>
-          {stopoverNeedsHotel(t.route?.stopover) && <div style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 9,
-		padding: "8px 0",
-		borderTop: `1px solid ${T.line}`
-	}}>
-            <Check on={t.checks.lodgeStop} onClick={() => upd((x) => ({
-		...x,
-		checks: {
-			...x.checks,
-			lodgeStop: !x.checks.lodgeStop
-		}
-	}))} />
-            <span style={{
-		fontSize: 13,
-		color: T.text,
-		flex: 1
-	}}>Отель в {prep(t.route.stopover.city)} · {t.route.stopover.nights} ноч.</span>
-            <span onClick={goHotels} className="press" style={{
-		fontSize: 12,
-		color: T.violet,
-		fontWeight: 700,
-		cursor: "pointer"
-	}}>Подобрать</span>
-          </div>}
-          <div onClick={() => {
-		upd((x) => ({
-			...x,
-			lodgingOff: true
-		}));
-		setBlk("overview");
-		setToast("Жильё скрыто — вернуть можно в Обзоре");
-	}} className="press" style={{
-		fontSize: 12,
-		color: T.subd,
-		cursor: "pointer",
-		paddingTop: 10,
-		borderTop: `1px solid ${T.line}`,
-		textAlign: "center"
-	}}>Жильё не нужно — убрать из плана</div>
-        </>}
-        {vblk === "docs" && <>
-          {docs.map((doc, i) => {
-		const st = docStatus(doc, t.df);
-		return <div key={doc.id} style={{
-			display: "flex",
-			alignItems: "center",
-			gap: 9,
-			padding: "9px 0",
-			borderTop: i ? `1px solid ${T.line}` : "none"
-		}}>
-              <Check on={!!t.checks.docs[doc.id]} onClick={() => toggleDoc(doc.id)} />
-              <span onClick={() => docTap(doc)} className="press" style={{
-			fontSize: 12.5,
-			color: st.key === "early" ? T.subd : T.text,
-			flex: 1,
-			lineHeight: 1.25,
-			cursor: "pointer"
-		}}>{doc.name}</span>
-              <TimeBadge st={st} />
-            </div>;
-	})}
-          <div style={{
-		fontSize: 12,
-		color: T.subd,
-		marginTop: 8
-	}}>Сроки ориентировочные — проверяйте на официальных сайтах</div>
-        </>}
-        {vblk === "extras" && <>
-          {EXTRA_SERVICES.map((s, i) => {
-		const added = svcAdded.includes(s.id);
-		return <div key={s.id} style={{
-			display: "flex",
-			alignItems: "center",
-			gap: 9,
-			padding: "9px 0",
-			borderTop: i ? `1px solid ${T.line}` : "none"
-		}}>
-              {added ? <Check on={!!t.checks.services[s.id]} onClick={() => toggleSvc(s.id)} /> : <div style={{
-			width: 22,
-			height: 22,
-			borderRadius: 7,
-			border: `1.5px dashed ${T.line}`,
-			flexShrink: 0
-		}} />}
-              <div style={{ flex: 1 }}><div style={{
-			fontSize: 12.5,
-			color: T.text,
-			fontWeight: 600
-		}}>{s.title}</div><div style={{
-			fontSize: 12,
-			color: T.subd
-		}}>от {s.from} ₽ · {s.sub}</div></div>
-              {added ? <span onClick={() => upd((x) => ({
-			...x,
-			servicesAdded: (x.servicesAdded || []).filter((id) => id !== s.id)
-		}))} className="press" style={{
-			fontSize: 12,
-			color: T.subd,
-			cursor: "pointer"
-		}}>убрать</span> : <span onClick={() => upd((x) => ({
-			...x,
-			servicesAdded: [...x.servicesAdded || [], s.id]
-		}))} className="press" style={{
-			fontSize: 12,
-			color: s.color,
-			fontWeight: 700,
-			border: `1px solid ${s.color}55`,
-			background: s.color + "14",
-			borderRadius: 999,
-			padding: "4px 10px",
-			cursor: "pointer"
-		}}>＋ Добавить</span>}
-            </div>;
-	})}
-          <div style={{
-		fontSize: 12.5,
-		fontWeight: 800,
-		color: T.text,
-		fontFamily: "Sora,sans-serif",
-		padding: "12px 0 2px",
-		borderTop: `1px solid ${T.line}`,
-		marginTop: 4
-	}}>Свои пункты</div>
-          {custom.map((c) => <div key={c.id} style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 9,
-		padding: "9px 0",
-		borderTop: `1px solid ${T.line}`
-	}}>
-              <Check on={!!c.done} onClick={() => toggleCustom(c.id)} />
-              <div style={{
-		flex: 1,
-		fontSize: 12.5,
-		fontWeight: 600,
-		color: T.text
-	}}>{c.name}</div>
-              <span onClick={() => upd((x) => ({
-		...x,
-		custom: (x.custom || []).filter((y) => y.id !== c.id)
-	}))} className="press" style={{
-		color: T.subd,
-		fontSize: 15,
-		cursor: "pointer",
-		padding: "0 4px"
-	}}>×</span>
-            </div>)}
-          <div style={{
-		display: "flex",
-		gap: 8,
-		padding: "10px 0 4px"
-	}}>
-            <input value={customDraft} onChange={(e) => setCustomDraft(e.target.value)} placeholder="Свой пункт…" style={{
-		flex: 1,
-		background: T.card2,
-		border: `1px solid ${T.line}`,
-		borderRadius: 10,
-		padding: "9px 10px",
-		color: T.text,
-		fontSize: 13,
-		outline: "none"
-	}} />
-            <div onClick={() => {
-		addItem(customDraft);
-		setCustomDraft("");
-	}} className="press" style={{
-		background: GRAD.cta,
-		borderRadius: 10,
-		padding: "9px 13px",
-		color: "#fff",
-		fontSize: 12.5,
-		fontWeight: 800,
-		cursor: "pointer"
-	}}>＋</div>
-          </div>
-          {PACK_SUGGEST.map(([grp, items]) => {
-		const rest = items.filter((n) => !custom.some((c) => c.name === n));
-		if (!rest.length) return null;
-		return <div key={grp} style={{ paddingTop: 8 }}>
-              <div style={{
-			fontSize: 12,
-			fontWeight: 800,
-			color: T.subd,
-			letterSpacing: .4,
-			marginBottom: 6
-		}}>{grp.toUpperCase()}</div>
-              <div style={{
-			display: "flex",
-			gap: 6,
-			flexWrap: "wrap"
-		}}>
-                {rest.map((n) => <span key={n} onClick={() => addItem(n)} className="press" style={{
-			fontSize: 12,
-			fontWeight: 700,
-			color: T.text,
-			border: `1px dashed ${T.line}`,
-			borderRadius: 999,
-			padding: "5px 11px",
-			cursor: "pointer"
-		}}>＋ {n}</span>)}
-              </div>
-            </div>;
-	})}
-        </>}
-      </div>}
-      <div style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 9,
-		padding: "0 4px"
-	}}>
-        <Icon d={I.moon} size={16} color={T.subd} />
-        <span style={{
-		fontSize: 12.5,
-		color: T.subd,
-		flex: 1
-	}}>Напоминания о дедлайнах</span>
-        <Badge label="скоро" color={T.subd} />
-      </div>
-    </div>
-    {svcPick && <Overlay onClose={() => setSvcPick(false)}>
-      <SheetHead title="Услуги для поездки" onClose={() => setSvcPick(false)} />
-      <div style={{
-		fontSize: 12,
-		color: T.subd,
-		marginBottom: 10
-	}}>Добавьте к поездке — попадёт в задачи, напомним оформить вовремя.</div>
-      {EXTRA_SERVICES.map((s) => {
-		const added = svcAdded.includes(s.id);
-		return <div key={s.id} style={{
-			display: "flex",
-			alignItems: "center",
-			gap: 10,
-			background: T.card,
-			border: `1px solid ${T.line}`,
-			borderRadius: 14,
-			padding: 12,
-			marginBottom: 8
-		}}>
-          <div style={{
-			width: 36,
-			height: 36,
-			borderRadius: 11,
-			background: s.color + "22",
-			border: `1px solid ${s.color}55`,
-			display: "grid",
-			placeItems: "center",
-			flexShrink: 0
-		}}><Icon d={I[s.icon]} size={17} color={s.color} /></div>
-          <div style={{ flex: 1 }}><div style={{
-			fontSize: 13,
-			color: T.text,
-			fontWeight: 700
-		}}>{s.title}</div><div style={{
-			fontSize: 12,
-			color: T.subd
-		}}>от {s.from} ₽ · {s.sub}</div></div>
-          {added ? <span style={{
-			fontSize: 12,
-			fontWeight: 700,
-			color: T.green
-		}}>✓ в плане</span> : <span onClick={() => upd((x) => ({
-			...x,
-			servicesAdded: [...x.servicesAdded || [], s.id]
-		}))} className="press" style={{
-			fontSize: 12,
-			fontWeight: 700,
-			color: s.color,
-			border: `1px solid ${s.color}55`,
-			background: s.color + "14",
-			borderRadius: 999,
-			padding: "5px 11px",
-			cursor: "pointer"
-		}}>＋ Добавить</span>}
-        </div>;
-	})}
-    </Overlay>}
-  </div>;
-}
 function MiniSwitch({ on, onChange, label }) {
 	return <button type="button" role="switch" aria-label={label} aria-checked={on} onClick={onChange} style={{
 		width: 42,
@@ -15188,7 +13950,8 @@ function RoutesScreen({ trips, publicTrips, publicLoading, reloadPublic, publicM
 		gap: 14,
 		textAlign: "left",
 		border: `1px solid ${T.violet}66`,
-		background: `linear-gradient(110deg,${T.violet}24,${T.cyan}0d)`,
+		background: 'linear-gradient(90deg,#05091af5 3%,#060a20be 48%,transparent 82%),url("/graphics/trip-community.webp") 63% center/cover,#081022',
+		minHeight: 108,
 		borderRadius: 18,
 		padding: 17,
 		margin: "0 0 20px",
@@ -15196,10 +13959,7 @@ function RoutesScreen({ trips, publicTrips, publicLoading, reloadPublic, publicM
 		overflow: "hidden"
 	}}>
       <span style={{
-		fontSize: 30,
-		flexShrink: 0
-	}}>🌍</span><span style={{
-		flex: 1,
+		maxWidth:"60%",flex: 1,
 		minWidth: 0
 	}}><strong style={{
 		display: "block",
@@ -15210,7 +13970,7 @@ function RoutesScreen({ trips, publicTrips, publicLoading, reloadPublic, publicM
 		fontSize: 12,
 		color: T.subd,
 		marginTop: 4
-	}}>{publicLoading ? "Обновляем каталог…" : publicCount ? `${publicCount} показано · открыть весь каталог` : "Найти поездку и попутчиков"}</span></span><span style={{
+	}}>{publicLoading ? "Обновляем каталог…" : publicCount ? `Открыть каталог · ${publicMore ? publicCount+"+" : publicCount}` : "Найти поездку и попутчиков"}</span></span><span style={{
 		color: T.violet,
 		fontSize: 12,
 		fontWeight: 900,
@@ -15239,7 +13999,7 @@ function RoutesScreen({ trips, publicTrips, publicLoading, reloadPublic, publicM
 		borderRadius: 18,
 		textAlign: "center",
 		marginBottom: 12
-	}}><div style={{ fontSize: 28 }}>🧳</div><p style={{
+	}}><img alt="" loading="lazy" src="/graphics/trip-journey.webp" style={{width:"100%",height:94,objectFit:"cover",borderRadius:14}} /><p style={{
 		color: T.text,
 		fontWeight: 800
 	}}>Начните с дат и направления</p><p style={{
@@ -15779,8 +14539,6 @@ const SERVICES = [
 		}]
 	}
 ];
-const todayISO = () => localDay();
-const promoPlace = (value) => String(value || "").normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase().replace(/ё/g, "е");
 function resolvePromoDestination(value, trip, services = SERVICES) {
 	const q = promoPlace(value);
 	if (!q) return null;
@@ -15796,33 +14554,6 @@ function resolvePromoDestination(value, trip, services = SERVICES) {
 	if (country && !cities.length) return { country: country.country, city: null };
 	if (!country && cities.length && new Set(cities.map((p) => promoPlace(p.country))).size === 1) return { country: cities[0].country, city: cities[0].city };
 	return null;
-}
-function matchHotelPromos(services, { country, city, from, to, today = todayISO(), browse = false } = {}) {
-	const validDate = (value) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
-	const amount = (value) => Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : 0;
-	if (!validDate(today) || from && !validDate(from) || to && !validDate(to) || from && to && to <= from) return [];
-	const out = [];
-	for (const service of services) for (const promo of service.promos || []) {
-		const url = promo.refUrl || service.refUrl;
-		const code = typeof promo.code === "string" ? promo.code.trim() : "";
-		if (promo.verified !== true || !code || !isReferralUrl(url)) continue;
-		const { startDate, endDate, stayFrom, stayTo } = promo;
-		if ([startDate, endDate, stayFrom, stayTo].some((date) => date && !validDate(date))) continue;
-		if (startDate && today < startDate || endDate && today > endDate || stayTo && today >= stayTo || stayFrom && stayTo && stayFrom >= stayTo) continue;
-		if (!browse) {
-			if (promo.country && promoPlace(promo.country) !== promoPlace(country) || promo.city && promoPlace(promo.city) !== promoPlace(city)) continue;
-			if (stayFrom && (!from || from < stayFrom) || stayTo && (!to || to > stayTo || from && from >= stayTo)) continue;
-		}
-		out.push({ ...promo, code, refUrl: url, service: service.name, serviceId: service.id, serviceUrl: url, _svc: service });
-	}
-	out.sort((a, b) => amount(b.discountRub) - amount(a.discountRub) || amount(a.minSpendRub) - amount(b.minSpendRub) || a.code.localeCompare(b.code, "ru"));
-	const seen = new Set();
-	return out.filter((promo) => {
-		const key = JSON.stringify([promo.serviceId, promo.code]);
-		if (seen.has(key)) return false;
-		seen.add(key);
-		return true;
-	});
 }
 function promosForTrip({ country, city, depISO, retISO }) {
 	return matchHotelPromos(SERVICES, { country, city, from: depISO, to: retISO });
@@ -16200,7 +14931,7 @@ function Docs({ trips, onOpenTrip, onCreateTrip, onAddDocToTrip, preOpenDoc, onP
     <Header />
     <div style={{ padding: "8px 20px 0" }}>
       {mode === "home" && <>
-        <div style={{ margin: "0 -20px 4px" }}><ScreenHero eyebrow="Документы" title="Всё для въезда — без хаоса" sub="Соберите комплект под поездку или заполните конкретный документ с помощником." image={HOME_ASSETS.docs || HOME_ASSETS.fullTrip} /></div>
+        <div style={{ margin: "0 -20px 4px" }}><ScreenHero eyebrow="Документы" title="Всё для въезда — без хаоса" sub="Соберите комплект под поездку или заполните конкретный документ с помощником." image={HOME_ASSETS.documents} /></div>
         {}
         <div style={{
 		background: T.card,
@@ -16291,7 +15022,7 @@ function Docs({ trips, onOpenTrip, onCreateTrip, onAddDocToTrip, preOpenDoc, onP
         {}
         {(() => {
 		const mine = store.get("mydocs", []).slice().sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-		if (!mine.length) return <div style={{ marginTop: 18 }}><EmptyState compact icon="📄" title="Черновиков пока нет" sub="Начните с комплекта для поездки или откройте конкретный документ выше." /></div>;
+		if (!mine.length) return <div style={{ marginTop: 18 }}><EmptyState compact image="/graphics/trip-documents.webp" title="Черновиков пока нет" sub="Начните с комплекта для поездки или откройте конкретный документ выше." /></div>;
 		return <div style={{ marginTop: 18 }}>
             <div style={{
 			display: "flex",
@@ -17320,7 +16051,7 @@ function Hotels({ setToast, preOpen, onPreDone, trip = null, onBack, onAddStay }
 			setGuests(Math.max(1, activeTravelers(trip).length));
 		}
 	}, [trip && trip.id]);
-	const activePromos = (s) => matchHotelPromos([s], { today, browse: true });
+	const activePromos = (s) => searched ? matchedPromos.filter(p=>p.serviceId===s.id) : matchHotelPromos([s], { today, browse: true });
 	const changePromoDates = (from, to) => {
 		if (from && to && to <= from) {
 			setDateErr("Выезд должен быть позже заезда");
@@ -17329,10 +16060,11 @@ function Hotels({ setToast, preOpen, onPreDone, trip = null, onBack, onAddStay }
 		setDateErr("");
 		setPFrom(from);
 		setPTo(to);
+		setSearched(false);
 	};
 	const validDates = !pFrom || !pTo || pTo > pFrom;
 	const promoDestination = resolvePromoDestination(pq, trip);
-	const matchedPromos = promoDestination ? matchHotelPromos(SERVICES, { ...promoDestination, from: pFrom, to: pTo, today }).slice(0, 8) : [];
+	const matchedPromos = promoDestination ? matchHotelPromos(SERVICES, { ...promoDestination, from: pFrom, to: pTo, today }) : [];
 	const copy = async (p) => {
 		try {
 			await navigator.clipboard.writeText(p.code);
@@ -17366,6 +16098,7 @@ function Hotels({ setToast, preOpen, onPreDone, trip = null, onBack, onAddStay }
 			setDateErr("Выезд должен быть позже заезда");
 			return;
 		}
+		trackGoal("hotel_promo_search",{matched:matchedPromos.length,resolved:!!promoDestination});
 		setSearched(true);
 		setPromoOpen(true);
 	};
@@ -17555,7 +16288,7 @@ function Hotels({ setToast, preOpen, onPreDone, trip = null, onBack, onAddStay }
 			color: n ? T.cyan : T.subd,
 			fontWeight: 800,
 			marginTop: 7
-		}}>{n ? `${n} активных промо` : "Открыть сервис"}</div></div>;
+		}}>{n ? `${n} активных промо` : isReferralUrl(s.refUrl) ? "Открыть сервис" : "Нет доступных скидок"}</div></div>;
 	})}</div>
       {scoped && <div onClick={() => {
 		setStay((x) => ({
@@ -17645,7 +16378,7 @@ function Hotels({ setToast, preOpen, onPreDone, trip = null, onBack, onAddStay }
 		fontWeight: 800,
 		color: T.text,
 		cursor: "pointer"
-	}}>Открыть ↗</span></div></div>) : <EmptyState compact icon="🏷️" title="Подходящих промокодов пока нет" sub={!promoDestination ? "Попробуйте указать полное название города или страны." : !pFrom || !pTo ? "Укажите даты заезда и выезда — часть скидок действует только в определённый период." : "Попробуйте изменить даты или направление."} />}</div></Overlay>}
+	}}>Открыть ↗</span></div></div>) : <EmptyState compact image="/graphics/trip-deals.webp" title="Подходящих промокодов пока нет" sub={!promoDestination ? "Попробуйте указать полное название города или страны." : !pFrom || !pTo ? "Укажите даты заезда и выезда — часть скидок действует только в определённый период." : "Попробуйте изменить даты или направление."} />}</div></Overlay>}
     {svc && <Overlay onClose={() => setSvc(null)}><SheetHead title={svc.name} onClose={() => setSvc(null)} /><div style={{
 		display: "flex",
 		flexDirection: "column",
@@ -17681,7 +16414,7 @@ function Hotels({ setToast, preOpen, onPreDone, trip = null, onBack, onAddStay }
 		color: T.cyan,
 		fontWeight: 800,
 		cursor: "pointer"
-	}}>Скопировать</span><span onClick={() => openProvider(svc, p.refUrl)} className="press" style={{ fontSize: 12, color: T.text, fontWeight: 800, cursor: "pointer" }}>Открыть ↗</span></div></div>) : <EmptyState compact title="Промокодов сейчас нет" sub="Проверьте предложения других партнёров." />}</div>{isReferralUrl(svc.refUrl) && <div style={{ marginTop: 13 }}><Btn onClick={() => openProvider(svc, svc.refUrl)}>Открыть по реферальной ссылке</Btn></div>}</Overlay>}
+	}}>Скопировать</span><span onClick={() => openProvider(svc, p.refUrl)} className="press" style={{ fontSize: 12, color: T.text, fontWeight: 800, cursor: "pointer" }}>Открыть ↗</span></div></div>) : <EmptyState compact image="/graphics/trip-deals.webp" title="Промокодов сейчас нет" sub="Проверьте предложения других партнёров." />}</div>{isReferralUrl(svc.refUrl) && <div style={{ marginTop: 13 }}><Btn onClick={() => openProvider(svc, svc.refUrl)}>Открыть по реферальной ссылке</Btn></div>}</Overlay>}
     {bookingOpen && <Overlay onClose={() => setBookingOpen(false)}><SheetHead title="Добавить жильё" onClose={() => setBookingOpen(false)} /><input value={stay.name} onChange={(e) => setStay((x) => ({
 		...x,
 		name: e.target.value
@@ -17919,6 +16652,7 @@ function App() {
 	const [tripSection, setTripSection] = useState(null);
 	const [newTrip, setNewTrip] = useState(false);
 	const [confirmTrip, setConfirmTrip] = useState(null);
+	const [replaceRoute,setReplaceRoute]=useState(null);
 	const [kb, setKb] = useState(false);
 	useEffect(() => {
 		let tm = null;
@@ -18109,6 +16843,7 @@ function App() {
 		datesLabel: ""
 	});
 	const [routes, setRoutes] = useState([]);
+	const submittedForm=useRef(null);
 	const [loading, setLoading] = useState(false);
 	const [selected, setSelected] = useState(null);
 	const resultsSeenRef = useRef("");
@@ -18272,6 +17007,7 @@ function App() {
 			returnDate: ff.ret ? localDay(ff.ret) : "",
 			passengers: (ff.adults || 1) + (ff.children ? ff.children.length : 0)
 		});
+		submittedForm.current=ff;
 		const nq = {
 			originCode: ff.origin.code, destCode: ff.dest.code,
 			origin: ff.origin.city,
@@ -18334,6 +17070,7 @@ function App() {
 				}
 			});
 			if (seq !== searchSequence.current) return;
+			trackGoal("flight_results",{count:res.routes.length, hasStop:res.routes.some(r=>r.stopover)});
 			setRoutes(res.routes);
 			if (res.priceNotice) setQuery(q => ({ ...q, priceNotice: res.priceNotice }));
 			if (pendingOpenId.current) {
@@ -18649,20 +17386,39 @@ function App() {
 	const routeForTrip = (r) => ({
 		...r,
 		rid: r.id || r.rid || "",
+		searchAdults:lastSearchRef.current?.a||1, searchChildren:lastSearchRef.current?.ch||[],
 		total: r.total,
 		codes: tripCodes(r),
 		stopover: r.stopover ? { ...r.stopover } : null
 	});
-	const applyRouteToTrip = (r, tripId) => {
+	const applyRouteToTrip = (r, tripId, confirmed=false) => {
 		const id = tripId || flow && flow.tripId;
-		if (!id) return false;
+		const current=trips.find(t=>t.id===id), search=lastSearchRef.current;
+		if (!current || !search) return false;
+		if (tripMatchesRoute(current,r,search)) {
+			setFlow(null);
+			openTripScreen(id);
+			return true;
+		}
+		if (!search.dt && current.dt && search.df>current.dt) {
+			setToast("Вылет позже окончания поездки. Проверьте даты.");
+			return false;
+		}
+		const changes=routeChanges(current,search);
+		if (!confirmed && changes.length) {
+			setReplaceRoute({r,id,changes,title:current.title});
+			return false;
+		}
 		updateTrip(id, (x) => ({
 			...x,
 			route: routeForTrip(r),
+			ocName: query.origin||x.ocName, dcName: query.destName||x.dcName,
+			country: query.destCountry||x.country,
+			domestic: undefined,
 			oc: lastSearchRef.current && lastSearchRef.current.oc || x.oc,
 			dc: lastSearchRef.current && lastSearchRef.current.dc || x.dc,
-			destinationCountry: form.dest && form.dest.country || x.destinationCountry || x.country,
-			originCountry: form.origin && form.origin.country || x.originCountry || profile.homeCountry || "",
+			destinationCountry: query.destCountry || x.destinationCountry || x.country,
+			originCountry: submittedForm.current?.origin?.country || x.originCountry || profile.homeCountry || "",
 			df: lastSearchRef.current && lastSearchRef.current.df || x.df,
 			dt: lastSearchRef.current && lastSearchRef.current.dt || x.dt,
 			blocksOn: {
@@ -18688,7 +17444,7 @@ function App() {
 			return;
 		}
 		const ls = lastSearchRef.current || {};
-		const dup = trips.find((t) => t.route && (t.route.rid === r.id || t.route.id === r.id) && t.df === (ls.df || "") && t.oc === ls.oc && t.dc === ls.dc && (t.dt || "") === (ls.dt || ""));
+		const dup = trips.find(t=>tripMatchesRoute(t,r,ls));
 		if (dup) {
 			openTripScreen(dup.id);
 			return;
@@ -18697,7 +17453,7 @@ function App() {
 	};
 	const takeTrip = (r) => {
 		const ls = lastSearchRef.current || {};
-		const dup = trips.find((t) => t.route && (t.route.rid === r.id || t.route.id === r.id) && t.df === (ls.df || "") && t.oc === ls.oc && t.dc === ls.dc && (t.dt || "") === (ls.dt || ""));
+		const dup = trips.find(t=>tripMatchesRoute(t,r,ls));
 		if (dup) {
 			openTripScreen(dup.id);
 			return;
@@ -18932,7 +17688,8 @@ function App() {
 		const search = routeSearch(s.route, s.query, s.search);
 		openedFromSaved.current = true;
 		lastSearchRef.current = search;
-		setForm({ origin: AIRPORTS.find(a => a.code === search.oc) || null, dest: AIRPORTS.find(a => a.code === search.dc) || null, dep: parseDay(search.df), ret: parseDay(search.dt), round: !!search.dt, adults: search.a, children: search.ch });
+		submittedForm.current={ origin: AIRPORTS.find(a => a.code === search.oc) || null, dest: AIRPORTS.find(a => a.code === search.dc) || null, dep: parseDay(search.df), ret: parseDay(search.dt), round: !!search.dt, adults: search.a, children: search.ch };
+		setForm(submittedForm.current);
 		setFlow(null);
 		++searchSequence.current;
 		setLoading(false);
@@ -18984,10 +17741,14 @@ function App() {
 			else setFlow(null);
 			setTab("hotels");
 			setStack([]);
-		}} onTakeTrip={askTakeTrip} takeLabel={flow && flow.kind === "tickets" && scopedTrip ? `Добавить в ${scopedTrip.title}` : null} inTrip={!!(selected && trips.some((t) => t.route && (t.route.rid === selected.id || t.route.id === selected.id) && t.df === lastSearchRef.current?.df && t.oc === lastSearchRef.current?.oc && t.dc === lastSearchRef.current?.dc && (t.dt || "") === (lastSearchRef.current?.dt || "")))} />;
+		}} onTakeTrip={askTakeTrip} takeLabel={flow && flow.kind === "tickets" && scopedTrip ? `Добавить в ${scopedTrip.title}` : null} inTrip={!!(selected && trips.some(t=>tripMatchesRoute(t,selected,lastSearchRef.current)))} />;
 		else if (top === "results") {
-			main = <Results query={query} routes={routes} loading={loading} error={searchError} onRetry={() => runSearch()} onEdit={() => {
-				if (!(flow && flow.tripId)) setTab("home");
+			main = <Results query={query} form={submittedForm.current || form} onShift={next=>{
+        setForm(next);
+        trackGoal("flight_dates_shifted",{direction:localDay(next.dep)<query.depISO?"earlier":"later"});
+        runSearch(next);
+      }} routes={routes} loading={loading} error={searchError} onRetry={() => runSearch(submittedForm.current || form)} onEdit={() => {
+				if(submittedForm.current) setForm(submittedForm.current);
 				setSheet(true);
 			}} onBack={() => flow && flow.tripId ? returnTripFlow(flow.section || "tickets") : setStack([])} onOpen={(r) => {
 				setSelected(r);
@@ -19137,6 +17898,13 @@ input:not([type=checkbox]):not([type=radio]),textarea,select{min-width:0;max-wid
 	}} bottomStr={inset.bottomStr} />}
       {sheet && <SearchSheet form={form} setForm={setForm} onClose={() => setSheet(false)} onSubmit={() => runSearch()} setToast={setToast} />}
       {traveler && <Traveler safeTop={safeTop} bottomStr={inset.bottomStr} onBack={() => setTraveler(false)} />}
+      {replaceRoute && <Overlay onClose={()=>setReplaceRoute(null)}>
+        <SheetHead title="Обновить поездку?" onClose={()=>setReplaceRoute(null)} />
+        <p style={{color:T.text,overflowWrap:"anywhere"}}>{replaceRoute.title}: изменятся данные — {replaceRoute.changes.join(", ")}.</p>
+        <p style={{color:T.sub,lineHeight:1.5}}>{query.origin} → {query.destName} · {query.datesLabel}. Брони остаются без изменений. Покупку билетов нужно будет подтвердить заново.</p>
+        <Btn onClick={()=>{applyRouteToTrip(replaceRoute.r,replaceRoute.id,true);setReplaceRoute(null);}}>Обновить план</Btn>
+        <button style={{width:"100%",minHeight:44,color:T.text,background:"transparent",border:0}} onClick={()=>setReplaceRoute(null)}>Отмена</button>
+      </Overlay>}
       {confirmTrip && <Overlay onClose={() => setConfirmTrip(null)}>
         <SheetHead title="Куда добавить маршрут?" onClose={() => setConfirmTrip(null)} />
         <div style={{ padding: "0 2px 12px" }}>{trips.filter((t) => !["completed", "cancelled"].includes(tripPhase(t).key)).map((t) => <button key={t.id} onClick={() => {

@@ -6,6 +6,11 @@ async function call(action,body){
  if(!r.ok)throw Object.assign(Error('request rejected'),{status:r.status});
  return r.json();
 }
+function caption(kind,format) {
+  if(kind==='online_guide') return 'TripWise · Инструкция TDAC и ответы. Перенесите данные на официальный сайт.';
+  if(kind==='official_pdf_with_answer_sheet' && format==='pdf') return 'TripWise · Бланк Японии заполнен частично. Проверьте пустые поля и подпись.';
+  return 'TripWise · Черновик ответов для проверки. Это не подтверждение подачи.';
+}
 export default async function handler(req,res){
  res.setHeader('Cache-Control','no-store');
  if(req.method!=='POST')return res.status(405).json({ok:false});
@@ -17,7 +22,7 @@ export default async function handler(req,res){
   let status=d.status,needStart=false,recorded=false;
   if(status==='claimed'){
     let messageId;try{
-      const r=await telegram(d.token,'sendDocument',{body:{chat_id:d.chatId,protect_content:true,caption:'TripWise · Проверьте данные перед использованием.'},file:{data:d.data,name:d.name,type:d.mime}},12000);
+      const r=await telegram(d.token,'sendDocument',{body:{chat_id:d.chatId,protect_content:true,caption:caption(d.kind,format)},file:{data:d.data,name:d.name,type:d.mime}},12000);
       const b=JSON.parse(r.text);
       messageId=b.result?.message_id;
       status=b.ok&&Number.isSafeInteger(messageId)&&messageId>0?'sent':[400,403,429].includes(b.error_code)?'failed':'uncertain';
@@ -28,5 +33,6 @@ export default async function handler(req,res){
   return {format,name:d.name,kind:d.kind,missing:d.missing,status,sent:status==='sent',needStart,recorded};
  }));
  const ok=files.every(f=>f.sent);
- return res.status(200).json({ok,files,kind:files[0]?.kind,missing:files[0]?.missing||[],needStart:files.some(f=>f.needStart),...(!ok?{error:'Не все файлы доставлены. Проверьте чат; копию можно скачать здесь.'}:{})});
+ const missing=[...new Set(files.flatMap(f=>Array.isArray(f.missing)?f.missing:[]))];
+ return res.status(200).json({ok,files,kind:files.find(f=>f.kind)?.kind,missing,needStart:files.some(f=>f.needStart),...(!ok?{error:'Не все файлы доставлены. Проверьте чат; копию можно скачать здесь.'}:{})});
 }
