@@ -3237,39 +3237,46 @@ function Home({ onSearch, onPickDest, goTab, openServices, trips, onNewTrip, onO
   return <main className="tw-home">
     <header>
       <div><h1>Куда<br/><span>отправимся?</span></h1>
-      <p>Найдём перелёты с интересными пересадками</p></div>
+      <p>Превратим пересадку в путешествие.</p></div>
       <Plush index={7}/>
     </header>
     <button className="tw-search" onClick={onSearch}>
-      <Plush index={6}/><span><small>Авиабилеты</small>Куда летим?</span>
+      <Plush index={6}/><span>Найти авиабилеты</span>
       <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="10" cy="10" r="7"/><path d="M15 15L22 22"/></svg>
     </button>
+    {trip && (<button className="tw-plan" onClick={trip?()=>onOpenTrip(trip.id):onNewTrip}>
+      
+      <span style={{flex:1}}> 
+        <strong>{trip?trip.title||"Моя поездка":"Спланировать поездку"}</strong>
+        {trip && <><small>{date?fmtShort(date):""}{trip.dt && parseDay(trip.dt)?" — "+fmtShort(parseDay(trip.dt)):""}</small><small>Готовность {tripProgress(trip).pct}%</small><div className="tw-progress"><i style={{width:tripProgress(trip).pct+"%"}}/></div><small>Следующий шаг</small></>}<small>{trip?nextAction(trip)?.title||"Открыть план":"Билеты, жильё и документы в одном плане"}</small>
+      </span><Plush index={8}/>
+    </button>)}
     <section aria-label="Помощь в поездке" className="tw-tools">
       {[
-        ["documents","Документы","Визы, анкеты и помощь ИИ",()=>goTab("docs")],
+        ["documents","Документы","Визы и анкеты с ИИ",()=>goTab("docs")],
         ["hotels","Отели","Промокоды и скидки",()=>goTab("hotels")],
-        ["services","Сервисы","Бизнес-залы, eSIM и страховка",openServices]
+        ["services","Сервисы","eSIM, страховка, лаунжи",openServices]
       ].map(([id,label,sub,action])=><button key={id} onClick={action}>
         <img alt="" src={HOME_ASSETS[id]}/>
         <span><strong>{label}</strong><small>{sub}</small></span>
       </button>)}
     </section>
-    <div className="tw-heading"><h2>Идеи маршрутов</h2><Plush index={5}/>
-      <button aria-expanded={all} aria-controls="tw-ideas" onClick={()=>setAll(!all)}>{all?"Свернуть":"Все 4"}</button>
+    <div className="tw-heading"><h2>Две страны за одну поездку</h2>
+      <button aria-expanded={all} aria-controls="tw-ideas" onClick={()=>setAll(!all)}>{all?"Свернуть":"Все"}</button>
     </div>
     <section id="tw-ideas" aria-label="Идеи маршрутов" className={all?"expanded":""}>
-      {ideas.map(([city,hub,code,id],i)=><button key={id} onClick={()=>onPickDest(id,{code,hub})}>
+      {ideas.slice(0,all?ideas.length:2).map(([city,hub,code,id],i)=><button key={id} onClick={()=>onPickDest(id,{code,hub})}>
         <span aria-hidden="true" style={{backgroundPosition:(i%2?"99.6%":"0.4%")+" "+(i>1?"99.6%":"0.4%")}}/>
-        <strong>{city}</strong><small>через {hub}</small>
+        <strong>{city}</strong><small>+ {hub}</small><small>Подобрать даты</small>
       </button>)}
     </section>
-    <button className="tw-plan" onClick={trip?()=>onOpenTrip(trip.id):onNewTrip}>
-      <Plush index={8}/>
-      <span>{trip && <small>{date?fmtShort(date)+" · ":""}Готово {tripProgress(trip).pct}%</small>}
+    {!trip && (<button className="tw-plan" onClick={trip?()=>onOpenTrip(trip.id):onNewTrip}>
+      
+      <span style={{flex:1}}> 
         <strong>{trip?trip.title||"Моя поездка":"Спланировать поездку"}</strong>
-        <small>{trip?nextAction(trip)?.title||"Открыть план":"Билеты, жильё и документы в одном плане"}</small>
-      </span><b aria-hidden="true">→</b>
-    </button>
+        {trip && <><small>{date?fmtShort(date):""}{trip.dt && parseDay(trip.dt)?" — "+fmtShort(parseDay(trip.dt)):""}</small><small>Готовность {tripProgress(trip).pct}%</small><div className="tw-progress"><i style={{width:tripProgress(trip).pct+"%"}}/></div><small>Следующий шаг</small></>}<small>{trip?nextAction(trip)?.title||"Открыть план":"Билеты, жильё и документы в одном плане"}</small>
+      </span><Plush index={8}/>
+    </button>)}
     {trip && <button className="tw-add" onClick={onNewTrip}>＋ Создать поездку</button>}
   </main>;
 }
