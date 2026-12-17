@@ -1,3 +1,15 @@
+export function tripMatchesRoute(t,route,search) {
+  if (!t.route || !route || !search) return false;
+  return routeKey(t.route,{oc:t.oc,dc:t.dc,df:t.df||'',dt:t.dt||'',a:t.route.searchAdults??t.adults??1,ch:t.route.searchChildren??t.children??[]})
+    === routeKey(route,search);
+}
+export function routeChanges(t,search) {
+  const changes=[];
+  if (t.route) changes.push(t.checks?.tickets?'купленные билеты в плане':'выбранный маршрут');
+  if ((t.oc && t.oc!==search.oc)||(t.dc && t.dc!==search.dc)) changes.push('направление');
+  if ((t.df && t.df!==search.df)||(t.dt && search.dt && t.dt!==search.dt)) changes.push('даты');
+  return changes;
+}
 // A travel date is a calendar day, not midnight UTC.
 export function parseDay(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
