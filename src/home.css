@@ -1,73 +1,50 @@
-.tw-plush{display:block;flex:none;aspect-ratio:1;background:url(/graphics/soft-travel.webp) no-repeat;background-size:300% 300%}
-.tw-nav-art{width:36px}
-[aria-current=page] .tw-nav-art{filter:drop-shadow(0 0 7px #c382ff8a)}
-.tw-home{padding:4px clamp(12px,4vw,18px) 16px;color:#f8f9ff;line-height:1.25;overflow-wrap:anywhere}
-.tw-home button{display:flex;text-align:left;align-items:center;gap:10px;border-radius:19px;min-width:0;background:#0b1b2c;border:1px solid #253953;padding:12px;touch-action:manipulation}
-.tw-home button:active{filter:brightness(1.25)}
-.tw-home header,.tw-heading{display:flex;align-items:center}
-.tw-home header{background:radial-gradient(ellipse at 82% 50%,#39226280,transparent 48%);padding:8px 0 18px}
-.tw-home header>div{flex:1}
-.tw-home header .tw-plush{width:38%}
-.tw-home h1,.tw-home h2{margin:0;letter-spacing:-.035em;font-weight:800}
-.tw-home h1{font-size:clamp(25px,7.65vw,33px);line-height:1.12}
-.tw-home h1 span{background:linear-gradient(102deg,#ed99ff,#99a6ff,#53dcff);background-clip:text;color:transparent}
-.tw-home p,.tw-home small{font-size:13px;line-height:1.35;color:#c7d4e8;font-weight:500}
-.tw-home p{font-size:14px;margin:10px 0 0}
-.tw-home strong,.tw-home small{display:block}
-.tw-home strong{font-size:16px;margin:3px 0}
-.tw-home .tw-search{width:100%;font-size:18px;font-weight:800;padding:9px 16px 9px 12px;background:linear-gradient(110deg,#281c48,#092738) padding-box,linear-gradient(110deg,#c679ff,#36d1f2) border-box;border-color:transparent}
-.tw-search svg,.tw-heading button{margin-left:auto}
-.tw-search .tw-plush{width:44px}
-.tw-tools{display:grid;grid-template-columns:36% 1fr;gap:10px;margin:12px 0 8px}
-.tw-tools button{padding:9px;gap:7px;min-height:98px}
-.tw-tools img{width:39%;aspect-ratio:1;object-fit:contain;flex:none}
-.tw-tools button:first-child{grid-row:span 2;flex-direction:column;align-items:stretch;justify-content:center}
-.tw-tools button:first-child img{width:100%}
-.tw-heading{gap:6px;margin:2px 0 4px}
-.tw-home h2{font-size:19px}
-.tw-heading .tw-plush{width:24px}
-.tw-heading button,.tw-home .tw-add{background:none;border:none;color:#dab4ff;font-weight:700;font-size:14px;padding:0 3px}
-#tw-ideas{display:flex;overflow-x:auto;gap:10px;scroll-snap-type:x proximity;overscroll-behavior-x:contain;padding:3px;margin:-3px}
-#tw-ideas.expanded{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
-#tw-ideas button{position:relative;isolation:isolate;overflow:hidden;border:0;flex:0 0 max(144px,40%);aspect-ratio:1;flex-direction:column;align-items:flex-start;justify-content:flex-end;gap:0;padding:10px;scroll-snap-align:start}
-#tw-ideas button span,#tw-ideas button:before{position:absolute;inset:-1px;z-index:-2;background:url(/graphics/soft-places.webp) no-repeat;background-size:202% 202%}
-#tw-ideas button:before{content:"";background:linear-gradient(transparent 30%,#020719ed 95%);z-index:-1}
-#tw-ideas small,.tw-plan small{color:#f2efff}
-.tw-home .tw-plan{width:100%;margin-top:14px;background:radial-gradient(circle at 15% 80%,#a660df,transparent 38%),linear-gradient(125deg,#563998,#382880 64%,#244b90);border-color:#9877e0;padding:12px 10px}
-.tw-plan .tw-plush{width:26%}
-.tw-plan b{font-size:21px;margin-left:auto}
-.tw-home .tw-add{margin:auto}
+@font-face{font-family:"Golos Text";src:url(/fonts/golos.woff) format("woff");font-weight:400 900;font-display:swap}
+@font-face{font-family:Manrope;src:url(/fonts/manrope.woff) format("woff");font-weight:200 800;font-display:swap}
+.tw-nav-art{width:34px;height:34px;object-fit:contain;opacity:.76}
+[aria-current=page] .tw-nav-art{opacity:1;filter:drop-shadow(0 0 7px #c382ff8a);transform:scale(1.09)}
+.tw-home{padding:0 4% 24px;color:#faf8ff;font:500 15px/1.3 "Golos Text",sans-serif}
+.tw-home button{display:flex;align-items:center;text-align:left;gap:10px;border-radius:20px;min-width:0;background:#131d35;border:1px solid #293953;padding:12px;touch-action:manipulation}
+.tw-home button:active{opacity:.82}
+.tw-home header{display:flex;align-items:center;justify-content:space-between;padding:8px 0 14px}
+.tw-home header img{width:39%;aspect-ratio:1;object-fit:contain}
+.tw-home h1,.tw-home h2,.tw-home strong,.tw-search span{font-family:Manrope,sans-serif;font-weight:800;letter-spacing:-.03em}
+.tw-home h1{font-size:clamp(25px,7.8vw,33px);line-height:1.09}
+.tw-home h1 span{color:#dab5ff}
+.tw-home p,.tw-home small{display:block;color:#cad2ea;font-size:13px;margin-top:4px;line-height:1.32}
+.tw-home p{margin-top:9px;max-width:205px}
+.tw-home .tw-search{width:100%;padding:5px 16px 5px 11px;background:linear-gradient(112deg,#713ad9,#a138b6);border-color:#b785ff;font-size:clamp(16px,4.7vw,20px);box-shadow:0 6px 24px #8238e12e}
+.tw-search img{width:51px;height:51px}
+.tw-search svg{margin-left:auto}
+.tw-goals{display:flex;gap:5px;flex-wrap:wrap;margin:9px 0 14px}
+.tw-goals button{flex:auto;justify-content:center;text-align:center;padding:5px 6px;font:550 clamp(12px,3.38vw,14px)/1.2 "Golos Text",sans-serif;border-radius:14px;color:#e5e8ff}
+.tw-goals button[aria-pressed=true]{border-color:#ce95ff;background:#46255f;color:white}
+.tw-home .tw-plan,.tw-home .tw-recent{width:100%;margin:12px 0;overflow-wrap:anywhere;background:linear-gradient(125deg,#28234b,#141e36);border-color:#443768}
+.tw-home .tw-recent{background:#121f34;border-color:#263859}
+.tw-copy{flex:1;min-width:0}
+.tw-home strong{display:block;font-size:16px}
+.tw-copy strong{margin-top:3px}
+.tw-plan img{width:22%;aspect-ratio:1;object-fit:contain}
+.tw-plan small:last-child{color:#e5d1ff}
+.tw-progress{display:block;background:#10142d;border-radius:6px;margin:6px 0;height:6px}
+.tw-progress i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#c59bff,#70ebce)}
+.tw-tools,#tw-ideas{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.tw-tools button{align-items:flex-start;flex-direction:column;gap:4px;padding:10px 12px 14px;background:linear-gradient(142deg,#30234c,#211b36);border-color:#4b386c}
+.tw-tools img{width:74px;height:70px;object-fit:contain;align-self:center}
+.tw-tools button:nth-child(2){background:linear-gradient(142deg,#432936,#2b1d32);border-color:#614049}
+.tw-tools button:last-child{grid-column:span 2;align-items:center;flex-direction:row;background:linear-gradient(120deg,#143547,#112535);border-color:#245063;gap:12px;padding:5px 12px}
+.tw-tools button:last-child img{width:64px;height:64px}
+.tw-heading{display:flex;gap:10px;justify-content:space-between;align-items:center;margin:20px 0 10px}
+.tw-heading h2{font-size:clamp(17px,4.8vw,20px);line-height:1.2}
+.tw-heading button{font-size:14px;background:none;border:0;color:#d4a9ff;padding:0 4px;flex:none;min-width:44px;justify-content:center}
+#tw-ideas button{display:block;overflow:hidden;padding:0 0 12px}
+#tw-ideas img{display:block;width:100%;aspect-ratio:1.5;object-fit:cover;margin-bottom:9px}
+#tw-ideas strong,#tw-ideas small{padding:0 10px}
+#tw-ideas small:last-child{color:#dab8ff;margin-top:9px}
 button.tw-hub{background:#302452;color:#f0e3ff;font-size:14px;margin:8px 0}
-@media(max-width:365px){
- .tw-tools{gap:7px;grid-template-columns:37% 1fr}
- .tw-tools button{padding:7px}
- .tw-tools img{width:32%}
- .tw-tools strong{font-size:15px}
- .tw-home header .tw-plush{width:36%}
- .tw-home header p{font-size:13px}
- .tw-nav-art{width:31px}
+@media(max-width:355px){
+ .tw-nav-art{width:29px;height:29px}
+ .tw-tools button{padding:9px}
+ .tw-tools button:last-child{gap:7px}
+ .tw-home .tw-search{gap:6px}
+ .tw-home strong{font-size:15px}
 }
-
-
-/* Home 3: distinct service palettes and a stable two-column route grid */
-.tw-home{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;overflow-wrap:normal}
-.tw-home h1,.tw-home h2{letter-spacing:-.025em}
-.tw-home header .tw-plush{clip-path:inset(5% 5% 5% 5% round 12px)}
-.tw-home .tw-search{font-size:17px;font-weight:700;min-height:66px;background:linear-gradient(115deg,#32234f,#122b40);border:1px solid #7356a0}
-.tw-search svg{background:#7951bd;border-radius:12px;padding:8px;box-sizing:content-box}
-.tw-tools{grid-template-columns:42% 1fr;gap:10px;margin:16px 0}
-.tw-tools button{border:1px solid #ffffff20;overflow:hidden}
-.tw-tools button:nth-child(1){background:radial-gradient(ellipse at 50% 25%,#7352a5,#35234f 75%)}
-.tw-tools button:nth-child(2){background:radial-gradient(ellipse at 20% 50%,#825c32,#3b2b25 80%)}
-.tw-tools button:nth-child(3){background:radial-gradient(ellipse at 20% 50%,#226878,#123644 80%)}
-.tw-tools strong{font-size:16px;letter-spacing:-.02em}
-.tw-tools small{color:#e0e3ef}
-#tw-ideas,#tw-ideas.expanded{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));overflow:visible;margin:0;padding:0;gap:10px}
-#tw-ideas button{aspect-ratio:1.05;min-width:0;padding:12px;scroll-snap-align:none}
-#tw-ideas button strong{font-size:18px}
-.tw-home .tw-plan{margin:14px 0;align-items:center;padding:14px;gap:12px;background:radial-gradient(ellipse at 85% 20%,#8556bd,#39296d 70%);border-color:#8060b5}
-.tw-plan strong{font-size:22px;line-height:1.15;letter-spacing:-.025em}
-.tw-plan .tw-plush{width:25%}
-.tw-home .tw-progress{height:5px;border-radius:6px;background:#ffffff30;overflow:hidden;margin:8px 0}
-.tw-progress i{display:block;height:100%;background:#c9a0ff;border-radius:6px}
-[aria-current=page] .tw-nav-art{transform:scale(1.09)}

@@ -1,5 +1,5 @@
 import "./home.css";
-import {viaOutbound} from "./domain/home.js";
+import {viaOutbound,extraCountry,previousFare,nextEvent} from "./domain/home.js";
 import { parseDay, localDay, routeSearch, routeKey, matchesSaved, tripMatchesRoute, routeChanges } from "./domain/route-state.js";
 import React, { Component, useEffect, useRef, useState } from "react";
 import {connectionAfter} from "./lib/connection-view.js";
@@ -2421,7 +2421,7 @@ function BottomNav({ tab, setTab, bottomStr = "0px" }) {
 		borderTop: `1px solid ${HOME_T.border}`,
 		boxShadow: "0 -10px 28px rgba(0,0,0,.18)"
 	}}>
-    {items.map(([k, label], index) => {
+    {items.map(([k, label]) => {
 		const active = tab === k;
 		return <button aria-current={active?"page":undefined} key={k} onClick={() => {
 			trackPage(YM_TAB_PATH[k] || "/" + k, YM_TAB_TITLE[k] || label);
@@ -2442,7 +2442,7 @@ function BottomNav({ tab, setTab, bottomStr = "0px" }) {
 			padding: "1px 0 0",
 			color: active ? HOME_T.pink : HOME_T.subDim
 		}}>
-        <span className="tw-nav-art"><Plush index={index}/></span>
+        <img className="tw-nav-art" src={art(k)} alt=""/>
         <span style={{fontSize:"clamp(10px,2.95vw,12px)",fontWeight:active?800:600,color:active?"#f4b7ff":"#c7cfe0"}}>{label}</span>
       </button>;
     })}
@@ -3135,6 +3135,7 @@ function SearchSheet({ form, setForm, onClose, onSubmit, setToast }) {
 	return <>
     <Overlay onClose={onClose}>
       <SheetHead title="Выберите данные для поиска" onClose={onClose} />
+      <SearchGoals value={form.goal} onChange={goal=>setForm({...form,goal})}/>
       {form.via && <button className="tw-hub" onClick={()=>setForm({...form,via:null})}>Туда через {form.via.hub} · убрать ×</button>}
       <div style={{
 		display: "flex",
@@ -3218,9 +3219,6 @@ function SearchSheet({ form, setForm, onClose, onSubmit, setToast }) {
 	}} />}
   </>;
 }
-function Plush({index}) {
-  return <span aria-hidden="true" className="tw-plush" style={{backgroundPosition:(index%3)*50+"% "+Math.floor(index/3)*50+"%"}} />;
-}
 
 const ideas = [
   ["Бали","Сингапур","SIN","bali"],
@@ -3229,55 +3227,90 @@ const ideas = [
   ["Пхукет","Куала-Лумпур","KUL","phuket"]
 ];
 
-function Home({ onSearch, onPickDest, goTab, openServices, trips, onNewTrip, onOpenTrip }) {
-  const [all,setAll] = useState(false);
-  const trip = trips.filter(t=>!["completed","cancelled"].includes(tripPhase(t).key))
-    .sort((a,b)=>(a.df||"9999").localeCompare(b.df||"9999"))[0];
-  const date = trip && parseDay(trip.df);
+const art = name => "/graphics/home/"+name+".webp";
+const goals = [["price","Дешевле"],["time","Быстрее"],["country","Ещё одна страна"]];
+function SearchGoals({value,onChange}) {
+  return <div className="tw-goals" role="group" aria-label="Цель поиска">
+    {goals.map(([key,label])=><button type="button" key={key} aria-pressed={key===value}
+      onClick={()=>onChange(value===key?"best":key)}>{label}</button>)}
+  </div>;
+}
+
+function HomeTrip({trip,phase,onOpenTrip}) {
+  const active=phase.key==="in_trip";
+  const clock=active && tripTodayState(trip);
+  const event=active && nextEvent(clock);
+  const pct=tripProgress(trip).pct;
+  const step=!active && nextAction(trip);
+  const dates=[trip.df,trip.dt].map(parseDay).filter(Boolean).map(d=>fmtShort(d)).join(" — ");
+  const section=active?"timeline":({prep:"extras",services:"extras"})[step?.block] || step?.block;
+  return <button className="tw-plan" onClick={()=>onOpenTrip(trip.id,section)}>
+    <span className="tw-copy">
+      <small>{phase.label}{dates && " · "+dates}</small>
+      <strong>{trip.title || "Моя поездка"}</strong>
+      {!active && <><small>Готовность {pct}%</small><span className="tw-progress"><i style={{width:pct+"%"}}/></span></>}
+      <small>{active?(event?[event.date===clock.today?"Сегодня":parseDay(event.date)?fmtShort(parseDay(event.date)):event.date,event.time,event.title].filter(Boolean).join(" · "):"Открыть план поездки"):step?.title ? "Далее · "+step.title : "Открыть план"} →</small>
+    </span>
+    <img alt="" src={art("plan")}/>
+  </button>;
+}
+
+function Home({onSearch,onPickDest,goTab,openServices,trips,onNewTrip,onOpenTrip,recent,saved,origin}) {
+  const [all,setAll]=useState(false);
+  const [goal,setGoal]=useState("best");
+  const [,refresh]=useState(0);
+  useEffect(()=>{
+    const timer=setInterval(()=>refresh(n=>n+1),60000);
+    return ()=>clearInterval(timer);
+  },[]);
+  const current=trips.map(trip=>({trip,phase:tripPhase(trip,tripClock(trip).today)}))
+    .filter(x=>!["completed","cancelled"].includes(x.phase.key))
+    .sort((a,b)=>Number(b.phase.key==="in_trip")-Number(a.phase.key==="in_trip") ||
+      (a.trip.df||"9999").localeCompare(b.trip.df||"9999"))[0];
+  const last=recent.find(x=>x.form?.origin && x.form.dest && x.form.dep>=localDay() && parseDay(x.form.dep));
+  const interests=[...recent.map(x=>x.form?.dest?.code),...saved.map(x=>x.search?.dc||x.query?.destCode),current?.trip.dc].filter(Boolean);
+  const rank=id=>interests.indexOf(byDest(id).code);
+  const choices=ideas.filter(([, ,code,id])=>![code,byDest(id).code].includes(origin?.code))
+    .sort((a,b)=>(rank(a[3])<0?Infinity:rank(a[3]))-(rank(b[3])<0?Infinity:rank(b[3])));
+  const active=current?.phase.key==="in_trip";
   return <main className="tw-home">
     <header>
-      <div><h1>Куда<br/><span>отправимся?</span></h1>
-      <p>Превратим пересадку в путешествие.</p></div>
-      <Plush index={7}/>
+      <div><h1>{active?<>Вы в<br/><span>путешествии</span></>:<>Куда<br/><span>отправимся?</span></>}</h1>
+      <p>{active?"Ваш маршрут и ближайшие события": "Превратим пересадку в путешествие"}</p></div>
+      <img alt="" src={art("passport")}/>
     </header>
-    <button className="tw-search" onClick={onSearch}>
-      <Plush index={6}/><span>Найти авиабилеты</span>
-      <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="10" cy="10" r="7"/><path d="M15 15L22 22"/></svg>
+    <button className="tw-search" onClick={()=>onSearch(goal)}>
+      <img alt="" src={art("plane")}/><span>Найти авиабилеты</span>
+      <svg aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="10" cy="10" r="7"/><path d="M15 15L22 22"/></svg>
     </button>
-    {trip && (<button className="tw-plan" onClick={trip?()=>onOpenTrip(trip.id):onNewTrip}>
-      
-      <span style={{flex:1}}> 
-        <strong>{trip?trip.title||"Моя поездка":"Спланировать поездку"}</strong>
-        {trip && <><small>{date?fmtShort(date):""}{trip.dt && parseDay(trip.dt)?" — "+fmtShort(parseDay(trip.dt)):""}</small><small>Готовность {tripProgress(trip).pct}%</small><div className="tw-progress"><i style={{width:tripProgress(trip).pct+"%"}}/></div><small>Следующий шаг</small></>}<small>{trip?nextAction(trip)?.title||"Открыть план":"Билеты, жильё и документы в одном плане"}</small>
-      </span><Plush index={8}/>
-    </button>)}
+    <SearchGoals value={goal} onChange={setGoal}/>
+    {current && <HomeTrip {...current} onOpenTrip={onOpenTrip}/>}
+    {last && <button className="tw-recent" onClick={()=>onSearch(goal==="best"?last.form.goal:goal,last.form)}>
+      <span className="tw-copy"><small>Повторить поиск · {last.dates}</small><strong>{last.name}</strong>
+      {last.fare>0 && Date.now()-last.at<86400000 && <small>В прошлом поиске от {rub(last.fare)}</small>}</span>→
+    </button>}
     <section aria-label="Помощь в поездке" className="tw-tools">
       {[
-        ["documents","Документы","Визы и анкеты с ИИ",()=>goTab("docs")],
+        ["wallet","Документы","Визы и анкеты с ИИ",()=>goTab("docs")],
         ["hotels","Отели","Промокоды и скидки",()=>goTab("hotels")],
-        ["services","Сервисы","eSIM, страховка, лаунжи",openServices]
+        ["seat","Сервисы","eSIM, страховка и лаунжи",openServices]
       ].map(([id,label,sub,action])=><button key={id} onClick={action}>
-        <img alt="" src={HOME_ASSETS[id]}/>
-        <span><strong>{label}</strong><small>{sub}</small></span>
+        <img alt="" src={art(id)}/><span><strong>{label}</strong><small>{sub}</small></span>
       </button>)}
     </section>
     <div className="tw-heading"><h2>Две страны за одну поездку</h2>
       <button aria-expanded={all} aria-controls="tw-ideas" onClick={()=>setAll(!all)}>{all?"Свернуть":"Все"}</button>
     </div>
-    <section id="tw-ideas" aria-label="Идеи маршрутов" className={all?"expanded":""}>
-      {ideas.slice(0,all?ideas.length:2).map(([city,hub,code,id],i)=><button key={id} onClick={()=>onPickDest(id,{code,hub})}>
-        <span aria-hidden="true" style={{backgroundPosition:(i%2?"99.6%":"0.4%")+" "+(i>1?"99.6%":"0.4%")}}/>
-        <strong>{city}</strong><small>+ {hub}</small><small>Подобрать даты</small>
+    <section id="tw-ideas" aria-label="Идеи маршрутов">
+      {choices.slice(0,all?choices.length:2).map(([city,hub,code,id])=><button key={id} onClick={()=>onPickDest(id,{code,hub},goal)}>
+        <img alt="" src={art(id)}/><strong>{city}</strong><small>+ {hub}</small><small>Подобрать даты →</small>
       </button>)}
     </section>
-    {!trip && (<button className="tw-plan" onClick={trip?()=>onOpenTrip(trip.id):onNewTrip}>
-      
-      <span style={{flex:1}}> 
-        <strong>{trip?trip.title||"Моя поездка":"Спланировать поездку"}</strong>
-        {trip && <><small>{date?fmtShort(date):""}{trip.dt && parseDay(trip.dt)?" — "+fmtShort(parseDay(trip.dt)):""}</small><small>Готовность {tripProgress(trip).pct}%</small><div className="tw-progress"><i style={{width:tripProgress(trip).pct+"%"}}/></div><small>Следующий шаг</small></>}<small>{trip?nextAction(trip)?.title||"Открыть план":"Билеты, жильё и документы в одном плане"}</small>
-      </span><Plush index={8}/>
-    </button>)}
-    {trip && <button className="tw-add" onClick={onNewTrip}>＋ Создать поездку</button>}
+    <button className="tw-plan" onClick={onNewTrip}>
+      <img alt="" src={art(current?"routes":"plan")}/>
+      <span className="tw-copy"><strong>{current?"Создать поездку":"Спланировать поездку"}</strong>
+      <small>Билеты, жильё и документы в одном плане</small></span>→
+    </button>
   </main>;
 }
 function Skeleton() {
@@ -3438,10 +3471,12 @@ function RouteCard({ query, r, onOpen, liked, onLike, i }) {
   </div>;
 }
 function Results({ query, form, onShift, routes, loading, error, onRetry, onBack, onEdit, onOpen, isLiked, onLike }) {
-  const [sort,setSort] = useState("best");
+  const [sort,setSort] = useState(["price","time"].includes(form.goal)?form.goal:"best");
+  const [country,setCountry]=useState(form.goal==="country");
   const [ignoreVia,setIgnoreVia]=useState(false);
   const hub=form.via;
-  const filtered=hub&&!ignoreVia?routes.filter(r=>viaOutbound(r,hub.code)):routes;
+  const matches=hub&&!ignoreVia?routes.filter(r=>viaOutbound(r,hub.code)):routes;
+  const filtered=country?matches.filter(r=>extraCountry(r,form,AIRPORTS)):matches;
   const visible = orderedRoutes(filtered,sort);
   const chip = active => ({
     minHeight:40, padding:"7px 11px", borderRadius:14, cursor:"pointer",
@@ -3473,7 +3508,8 @@ function Results({ query, form, onShift, routes, loading, error, onRetry, onBack
 		fontWeight: 800,
 		fontSize: 20,
 		color: T.text
-	}}>{loading ? "Ищем лучшие варианты…" : visible.length ? <>{visible.length} {plural(visible.length, "маршрут", "маршрута", "маршрутов")}</> : hub && !ignoreVia ? "Нет совпадений для этой пересадки" : "Попробуйте соседние даты"}</div>
+	}}>{loading ? "Ищем лучшие варианты…" : visible.length ? <>{visible.length} {plural(visible.length, "маршрут", "маршрута", "маршрутов")}</> : country ? "Нет пересадок в другой стране" : hub && !ignoreVia ? "Нет совпадений для этой пересадки" : "Попробуйте соседние даты"}</div>
+      {form.goal==="country" && !loading && <button className="tw-hub" onClick={()=>setCountry(!country)}>{country?"Снять фильтр «Ещё одна страна»":"Только через другую страну"}</button>}
       {hub && !loading && <button className="tw-hub" onClick={()=>setIgnoreVia(!ignoreVia)}>
         {ignoreVia?"Только через "+hub.hub:"Через "+hub.hub+" · Показать все ("+routes.length+")"}
       </button>}
@@ -3494,7 +3530,7 @@ function Results({ query, form, onShift, routes, loading, error, onRetry, onBack
 		0,
 		1,
 		2
-	].map((i) => <Skeleton key={i} />) : visible.length ? visible.map((r, i) => <RouteCard query={query} key={r.id} r={r} i={i} liked={isLiked(r)} onLike={onLike} onOpen={() => onOpen(r)} />) : hub&&!ignoreVia&&routes.length ? <p>Среди найденных рейсов нет подтверждённой пересадки через {hub.hub} на пути туда.</p> : <Empty onEdit={onEdit} />}
+	].map((i) => <Skeleton key={i} />) : visible.length ? visible.map((r, i) => <RouteCard query={query} key={r.id} r={r} i={i} liked={isLiked(r)} onLike={onLike} onOpen={() => onOpen(r)} />) : hub&&!ignoreVia&&!matches.length&&routes.length ? <p>Среди найденных рейсов нет подтверждённой пересадки через {hub.hub} на пути туда.</p> : <Empty onEdit={onEdit} />}
     </div></>}
   </div>;
 }
@@ -9047,8 +9083,8 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 	const [open, setOpen] = useState(() => ({
 		tickets: initialBlk === "tickets",
 		lodging: initialBlk === "lodging",
-		transport: false,
-		activities: false,
+		transport: initialBlk === "transport",
+		activities: initialBlk === "activities",
 		docs: initialBlk === "docs",
 		prep: initialBlk === "extras",
 		timeline: false
@@ -16622,7 +16658,7 @@ function App() {
 		setLoading(true);
 		setSearchError(false);
 		const recForm = {
-			via: ff.via,
+			goal: ff.goal, via: ff.via,
             origin: ff.origin,
 			dest: ff.dest,
 			round: ff.round,
@@ -16657,6 +16693,11 @@ function App() {
 			if (seq !== searchSequence.current) return;
 			trackGoal("flight_results",{count:res.routes.length, hasStop:res.routes.some(r=>r.stopover)});
 			setRoutes(res.routes);
+            const fare=previousFare(res.routes,ff,AIRPORTS);
+            if(fare){
+              const at=Date.now();
+              setRecent(items=>items.map(x=>x.form===recForm?{...x,fare,at}:x));
+            }
 			if (res.priceNotice) setQuery(q => ({ ...q, priceNotice: res.priceNotice }));
 			if (pendingOpenId.current) {
 				const match = res.routes.find((x) => x.id === pendingOpenId.current);
@@ -16920,9 +16961,9 @@ function App() {
 		setStack([]);
 		setTab("routes");
 	};
-	const openTripScreen = (id) => {
+	const openTripScreen = (id,section=null) => {
 		setFlow(null);
-		setTripSection(null);
+		setTripSection(section);
 		setTripOpen(id);
 		setTab("routes");
 		setStack(["trip"]);
@@ -17117,12 +17158,12 @@ function App() {
 		setTab("hotels");
 		setStack([]);
 	};
-	const openSheetWithDest = (id,via) => {
+	const openSheetWithDest = (id,via,goal="best") => {
 		setFlow(null);
 		const a = byDest(id);
 		setForm((f) => ({
 			...f,
-			via: f.origin?.code===via?.code ? null : via,
+			goal, via: f.origin?.code===via?.code ? null : via,
             dest: a
 		}));
 		setSheet(true);
@@ -17349,8 +17390,8 @@ function App() {
 			setForm(f);
 			runSearch(f);
 		}} />;
-  } else if (tab === "home") main = <Home trips={trips} onOpenTrip={openTripScreen} onNewTrip={()=>setNewTrip(true)} onSearch={() => {
-    setForm(f=>({...f,via:null}));
+  } else if (tab === "home") main = <Home recent={recent} saved={saved} origin={form.origin} trips={trips} onOpenTrip={openTripScreen} onNewTrip={()=>setNewTrip(true)} onSearch={(goal="best",previous) => {
+    setForm(f=>previous?{...previous,goal,dep:parseDay(previous.dep),ret:parseDay(previous.ret)}:{...f,goal,via:null});
     setFlow(null);
 		setSheet(true);
 	}} onPickDest={openSheetWithDest} goTab={(k) => {
@@ -17413,7 +17454,7 @@ function App() {
 		justifyContent: "center"
 	}}>
     <style>{`
-      @import url('https://fonts.googleapis.com/css2?family=Sora:wght@600;700;800&family=Manrope:wght@400;500;600;700&display=swap');
+      @import url('https://fonts.googleapis.com/css2?family=Sora:wght@600;700;800&display=swap');
 
 input:not([type=checkbox]):not([type=radio]),textarea,select{min-width:0;max-width:100%;font-size:16px!important}button{font:inherit;color:inherit;cursor:pointer;min-height:44px;border-radius:10px;background:#091a2c;border:1px solid rgba(129,156,204,.3);padding:8px 10px}button[aria-label]{min-width:44px}button:disabled{opacity:.5;cursor:default}.press{touch-action:manipulation}.press:focus-visible,button:focus-visible{outline:2px solid #31c7f3;outline-offset:2px}img{max-width:100%}[data-tripwise-modal]{isolation:isolate}.budget-summary{min-width:0}
 
