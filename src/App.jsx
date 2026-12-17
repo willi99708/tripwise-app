@@ -3240,24 +3240,36 @@ function HomeTrip({trip,phase,onOpenTrip}) {
   const active=phase.key==="in_trip";
   const clock=active && tripTodayState(trip);
   const event=active && nextEvent(clock);
-  const pct=tripProgress(trip).pct;
+  const pct=!active && tripProgress(trip).pct;
   const step=!active && nextAction(trip);
   const dates=[trip.df,trip.dt].map(parseDay).filter(Boolean).map(d=>fmtShort(d)).join(" — ");
   const section=active?"timeline":({prep:"extras",services:"extras"})[step?.block] || step?.block;
-  return <button className="tw-plan" onClick={()=>onOpenTrip(trip.id,section)}>
-    <span className="tw-copy">
-      <small>{phase.label}{dates && " · "+dates}</small>
-      <strong>{trip.title || "Моя поездка"}</strong>
-      {!active && <><small>Готовность {pct}%</small><span className="tw-progress"><i style={{width:pct+"%"}}/></span></>}
-      <small>{active?(event?[event.date===clock.today?"Сегодня":parseDay(event.date)?fmtShort(parseDay(event.date)):event.date,event.time,event.title].filter(Boolean).join(" · "):"Открыть план поездки"):step?.title ? "Далее · "+step.title : "Открыть план"} →</small>
-    </span>
-    <img alt="" src={art("plan")}/>
-  </button>;
+  const day=event && (event.date===clock.today?"Сегодня":fmtShort(parseDay(event.date)));
+  const caption=active
+    ? (event?[day,event.time].filter(Boolean).join(" · "):"В путешествии")
+    : (!step?.block || step.tone===T.green?"Подготовка":"Следующий шаг");
+  const action=active ? event?.title || "Открыть план поездки" : step?.title || "Открыть план";
+  return <section className="tw-trip" aria-label="Моя поездка">
+    <button className="tw-overview" onClick={()=>onOpenTrip(trip.id)}>
+      <span className="tw-copy">
+        <strong>{trip.title || "Моя поездка"}</strong>
+        <small>{dates || phase.label}</small>
+        {!active && <>
+          <small>Готовность {pct}%</small>
+          <span className="tw-progress"><i style={{width:pct+"%"}}/></span>
+        </>}
+      </span>
+      <img alt="" src={art("plan")}/>
+    </button>
+    <button className="tw-next" onClick={()=>onOpenTrip(trip.id,section)}>
+      <span className="tw-copy"><small>{caption}</small>{action}</span>
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m9 5 7 7-7 7"/></svg>
+    </button>
+  </section>;
 }
 
 function Home({onSearch,onPickDest,goTab,openServices,trips,onNewTrip,onOpenTrip,recent,saved,origin}) {
   const [all,setAll]=useState(false);
-  const [goal,setGoal]=useState("best");
   const [,refresh]=useState(0);
   useEffect(()=>{
     const timer=setInterval(()=>refresh(n=>n+1),60000);
@@ -3273,22 +3285,22 @@ function Home({onSearch,onPickDest,goTab,openServices,trips,onNewTrip,onOpenTrip
   const choices=ideas.filter(([, ,code,id])=>![code,byDest(id).code].includes(origin?.code))
     .sort((a,b)=>(rank(a[3])<0?Infinity:rank(a[3]))-(rank(b[3])<0?Infinity:rank(b[3])));
   const active=current?.phase.key==="in_trip";
+  const repeat=last && <button className="tw-recent" onClick={()=>onSearch(last.form.goal,last.form)}>
+      <span className="tw-copy"><small>Повторить поиск · {last.dates}</small><strong>{last.name}</strong>
+      {last.fare>0 && Date.now()-last.at<86400000 && <small>В прошлом поиске от {rub(last.fare)}</small>}</span>→
+    </button>;
   return <main className="tw-home">
     <header>
       <div><h1>{active?<>Вы в<br/><span>путешествии</span></>:<>Куда<br/><span>отправимся?</span></>}</h1>
-      <p>{active?"Ваш маршрут и ближайшие события": "Превратим пересадку в путешествие"}</p></div>
+      <p>{active?"Ваш маршрут и ближайшие события": "Превратим пересадку в путешествие."}</p></div>
       <img alt="" src={art("passport")}/>
     </header>
-    <button className="tw-search" onClick={()=>onSearch(goal)}>
+    <button className="tw-search" onClick={()=>onSearch("best")}>
       <img alt="" src={art("plane")}/><span>Найти авиабилеты</span>
       <svg aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="10" cy="10" r="7"/><path d="M15 15L22 22"/></svg>
     </button>
-    <SearchGoals value={goal} onChange={setGoal}/>
     {current && <HomeTrip {...current} onOpenTrip={onOpenTrip}/>}
-    {last && <button className="tw-recent" onClick={()=>onSearch(goal==="best"?last.form.goal:goal,last.form)}>
-      <span className="tw-copy"><small>Повторить поиск · {last.dates}</small><strong>{last.name}</strong>
-      {last.fare>0 && Date.now()-last.at<86400000 && <small>В прошлом поиске от {rub(last.fare)}</small>}</span>→
-    </button>}
+    {!current && repeat}
     <section aria-label="Помощь в поездке" className="tw-tools">
       {[
         ["wallet","Документы","Визы и анкеты с ИИ",()=>goTab("docs")],
@@ -3302,10 +3314,11 @@ function Home({onSearch,onPickDest,goTab,openServices,trips,onNewTrip,onOpenTrip
       <button aria-expanded={all} aria-controls="tw-ideas" onClick={()=>setAll(!all)}>{all?"Свернуть":"Все"}</button>
     </div>
     <section id="tw-ideas" aria-label="Идеи маршрутов">
-      {choices.slice(0,all?choices.length:2).map(([city,hub,code,id])=><button key={id} onClick={()=>onPickDest(id,{code,hub},goal)}>
-        <img alt="" src={art(id)}/><strong>{city}</strong><small>+ {hub}</small><small>Подобрать даты →</small>
+      {choices.slice(0,all?choices.length:2).map(([city,hub,code,id])=><button key={id} aria-label={city+" + "+hub+" · Подобрать даты"} onClick={()=>onPickDest(id,{code,hub})}>
+        <img alt="" src={art(id)}/><span><strong>{city}</strong><small>+ {hub}</small></span>
       </button>)}
     </section>
+    {current && repeat}
     <button className="tw-plan" onClick={onNewTrip}>
       <img alt="" src={art(current?"routes":"plan")}/>
       <span className="tw-copy"><strong>{current?"Создать поездку":"Спланировать поездку"}</strong>
