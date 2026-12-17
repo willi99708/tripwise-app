@@ -1,3 +1,4 @@
+import {parseDay} from "./route-state.js";
 export function viaOutbound(route,code) {
   if (!code) return true;
   const leg = route.roundTrip ? route.outbound : route;
@@ -23,4 +24,22 @@ export function previousFare(routes,form,airports) {
 export function nextEvent({timeline,today,nowHM}) {
   return timeline.find(e=>!["trip-start","trip-end"].includes(e.type) &&
     (e.date>today || (e.date===today && (!e.time || e.time>=nowHM))));
+}
+
+
+// Compare calendar dates, independently of time zones and daylight saving.
+export function calendarGap(from,to) {
+  if(!parseDay(from) || !parseDay(to)) return null;
+  const n=(Date.parse(to)-Date.parse(from))/86400000;
+  return n>=0?n:null;
+}
+
+export function homePlace(trip,airports,months) {
+  const airport=airports.find(a=>a.code===trip.dc);
+  const city=trip.dcName || airport?.city || "";
+  const country=trip.destinationCountry || trip.country || airport?.country || "";
+  const generated=city && months.some(m=>trip.title===city+" · "+m);
+  const title=generated?city:trip.title || city || country || "Моя поездка";
+  const detail=[city,country].filter((v,i,a)=>v && a.indexOf(v)===i && v!==title);
+  return {title,detail:detail.join(", ")};
 }

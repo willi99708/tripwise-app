@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {viaOutbound} from "../src/domain/home.js";
+import {viaOutbound,calendarGap,homePlace} from "../src/domain/home.js";
 
 test("require the outbound hub, not a destination or a return stop",()=>{
   const legs=[{toCode:"SIN"},{fromCode:"SIN",toCode:"DPS"}];
@@ -39,4 +39,19 @@ test("active trip skips past events and synthetic day boundaries",()=>{
   const timeline=[{date:today,time:"08:00"},{date:today,type:"trip-end"},future];
   assert.equal(nextEvent({today,nowHM:"10:00",timeline}),future);
   assert.equal(nextEvent({today,nowHM:"07:00",timeline}),timeline[0]);
+});
+
+test("home dates handle year boundaries, missing dates and DST",()=>{
+  assert.equal(calendarGap("2026-12-30","2027-01-09"),10);
+  assert.equal(calendarGap("2026-03-28","2026-03-30"),2);
+  assert.equal(calendarGap("2026-12-30","2026-12-30"),0);
+  assert.equal(calendarGap("2026-12-30","2026-12-29"),null);
+  assert.equal(calendarGap("2026-12-30",""),null);
+});
+test("home removes auto month only, keeps custom titles and avoids duplicate countries",()=>{
+  const bkk=[{code:"BKK",city:"Бангкок",country:"Таиланд"}];
+  const trip={dc:"BKK",title:"Бангкок · дек"};
+  assert.deepEqual(homePlace(trip,bkk,["дек"]),{title:"Бангкок",detail:"Таиланд"});
+  assert.deepEqual(homePlace({...trip,title:"Праздники"},bkk,["дек"]),{title:"Праздники",detail:"Бангкок, Таиланд"});
+  assert.equal(homePlace({dcName:"Мальдивы",country:"Мальдивы"},bkk,[]).detail,"");
 });

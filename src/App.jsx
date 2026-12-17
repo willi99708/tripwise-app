@@ -1,12 +1,12 @@
 import "./home.css";
-import {viaOutbound,extraCountry,previousFare,nextEvent} from "./domain/home.js";
+import {viaOutbound,extraCountry,previousFare,nextEvent,calendarGap,homePlace} from "./domain/home.js";
 import { parseDay, localDay, routeSearch, routeKey, matchesSaved, tripMatchesRoute, routeChanges } from "./domain/route-state.js";
 import React, { Component, useEffect, useRef, useState } from "react";
 import {connectionAfter} from "./lib/connection-view.js";
 
 import {tripDocCompletion, tripPhase, calculateReadiness, tripBlocks, lodgingGap, stopoverNeedsHotel, pendingTasks} from "./domain/readiness.js";
 import {isReferralUrl, promoPlace, matchHotelPromos} from "./domain/promos.js";
-import {coverSrc, connectionRisk, orderedRoutes, shiftSearch} from "./domain/travel-view.js";
+import {coverKey,coverSrc, connectionRisk, orderedRoutes, shiftSearch} from "./domain/travel-view.js";
 //#region TripWiseAI-v7-release/frontend/src/domain/recovery.js
 const _jEq = (a, b) => {
 	try {
@@ -3236,13 +3236,20 @@ function SearchGoals({value,onChange}) {
   </div>;
 }
 
-function HomeTrip({trip,phase,onOpenTrip}) {
+const atlasArt = name => "/graphics/atlas/"+name+".webp";
+function HomeTrip({trip,phase,onOpenTrip,today=tripClock(trip).today}) {
+  const {title,detail}=homePlace(trip,AIRPORTS,MONTHS_S);
+  const cover=coverKey(trip);
+  const nights=calendarGap(trip.df,trip.dt);
+  const days=calendarGap(today,trip.df);
+  const flight=days>0 && tripTimeline(trip).some(e=>e.type==="flight" && e.date===trip.df && e.raw?.direction!=="return");
+  const countdown=days>0 ? (flight?"До вылета ":"До поездки ")+days+" "+plural(days,"день","дня","дней") : "";
   const active=phase.key==="in_trip";
   const clock=active && tripTodayState(trip);
   const event=active && nextEvent(clock);
   const pct=!active && tripProgress(trip).pct;
   const step=!active && nextAction(trip);
-  const dates=[trip.df,trip.dt].map(parseDay).filter(Boolean).map(d=>fmtShort(d)).join(" — ");
+  const dates=[...new Set([trip.df,trip.dt])].map(parseDay).filter(Boolean).map(d=>fmtShort(d)).join(" — ");
   const section=active?"timeline":({prep:"extras",services:"extras"})[step?.block] || step?.block;
   const day=event && (event.date===clock.today?"Сегодня":fmtShort(parseDay(event.date)));
   const caption=active
@@ -3252,14 +3259,15 @@ function HomeTrip({trip,phase,onOpenTrip}) {
   return <section className="tw-trip" aria-label="Моя поездка">
     <button className="tw-overview" onClick={()=>onOpenTrip(trip.id)}>
       <span className="tw-copy">
-        <strong>{trip.title || "Моя поездка"}</strong>
-        <small>{dates || phase.label}</small>
-        {!active && <>
-          <small>Готовность {pct}%</small>
+        <span className="tw-place"><strong>{title}</strong>{detail && <span>{detail}</span>}</span>
+        <small>{dates || phase.label}{nights>0 && <span className="tw-nights"> · {nights} {plural(nights,"ночь","ночи","ночей")}</span>}</small>
+        {active ? <small>{phase.label}</small> : <>
+          {countdown && <small>{countdown}</small>}
+          <span className="tw-readiness"><span>Подготовка</span><b>{pct}%</b></span>
           <span className="tw-progress"><i style={{width:pct+"%"}}/></span>
         </>}
       </span>
-      <img alt="" src={art("plan")}/>
+      <img alt="" src={cover==="journey"?art("plan"):atlasArt(cover)}/>
     </button>
     <button className="tw-next" onClick={()=>onOpenTrip(trip.id,section)}>
       <span className="tw-copy"><small>{caption}</small>{action}</span>
@@ -3275,7 +3283,10 @@ function Home({onSearch,onPickDest,goTab,openServices,trips,onNewTrip,onOpenTrip
     const timer=setInterval(()=>refresh(n=>n+1),60000);
     return ()=>clearInterval(timer);
   },[]);
-  const current=trips.map(trip=>({trip,phase:tripPhase(trip,tripClock(trip).today)}))
+  const current=trips.map(trip=>{
+    const today=tripClock(trip).today;
+    return {trip,today,phase:tripPhase(trip,today)};
+  })
     .filter(x=>!["completed","cancelled"].includes(x.phase.key))
     .sort((a,b)=>Number(b.phase.key==="in_trip")-Number(a.phase.key==="in_trip") ||
       (a.trip.df||"9999").localeCompare(b.trip.df||"9999"))[0];
@@ -3293,10 +3304,10 @@ function Home({onSearch,onPickDest,goTab,openServices,trips,onNewTrip,onOpenTrip
     <header>
       <div><h1>{active?<>Вы в<br/><span>путешествии</span></>:<>Куда<br/><span>отправимся?</span></>}</h1>
       <p>{active?"Ваш маршрут и ближайшие события": "Превратим пересадку в путешествие."}</p></div>
-      <img alt="" src={art("passport")}/>
+
     </header>
     <button className="tw-search" onClick={()=>onSearch("best")}>
-      <img alt="" src={art("plane")}/><span>Найти авиабилеты</span>
+      <img alt="" src={atlasArt("plane")}/><span>Найти авиабилеты</span>
       <svg aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="10" cy="10" r="7"/><path d="M15 15L22 22"/></svg>
     </button>
     {current && <HomeTrip {...current} onOpenTrip={onOpenTrip}/>}
@@ -3304,12 +3315,13 @@ function Home({onSearch,onPickDest,goTab,openServices,trips,onNewTrip,onOpenTrip
     <section aria-label="Помощь в поездке" className="tw-tools">
       {[
         ["wallet","Документы","Визы и анкеты с ИИ",()=>goTab("docs")],
-        ["hotels","Отели","Промокоды и скидки",()=>goTab("hotels")],
+        ["hotel","Отели","Скидки на жильё",()=>goTab("hotels")],
         ["seat","Сервисы","eSIM, страховка и лаунжи",openServices]
       ].map(([id,label,sub,action])=><button key={id} onClick={action}>
-        <img alt="" src={art(id)}/><span><strong>{label}</strong><small>{sub}</small></span>
+        <img alt="" src={atlasArt(id)}/><span><strong>{label}</strong><small>{sub}</small></span>
       </button>)}
     </section>
+    <div className="tw-inspiration">
     <div className="tw-heading"><h2>Две страны за одну поездку</h2>
       <button aria-expanded={all} aria-controls="tw-ideas" onClick={()=>setAll(!all)}>{all?"Свернуть":"Все"}</button>
     </div>
@@ -3318,6 +3330,7 @@ function Home({onSearch,onPickDest,goTab,openServices,trips,onNewTrip,onOpenTrip
         <img alt="" src={art(id)}/><span><strong>{city}</strong><small>+ {hub}</small></span>
       </button>)}
     </section>
+    </div>
     {current && repeat}
     <button className="tw-plan" onClick={onNewTrip}>
       <img alt="" src={art(current?"routes":"plan")}/>
@@ -17499,7 +17512,7 @@ input:not([type=checkbox]):not([type=radio]),textarea,select{min-width:0;max-wid
 		maxWidth: 420,
 		minWidth: 0,
 		paddingTop: safeTop,
-		background: `radial-gradient(105% 54% at 78% 0%, #0d1830 0%, ${HOME_T.bg} 48%, ${HOME_T.bgDeep} 100%)`,
+		background: tab==="home" ? "linear-gradient(#050f27,#080f24 60%,#060c1e)" : `radial-gradient(105% 54% at 78% 0%, #0d1830 0%, ${HOME_T.bg} 48%, ${HOME_T.bgDeep} 100%)`,
 		color: tab === "home" ? HOME_T.text : T.text,
 		fontFamily: "Manrope,sans-serif",
 		display: "flex",
