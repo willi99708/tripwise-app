@@ -1,3 +1,5 @@
+import "./home.css";
+import {viaOutbound} from "./domain/home.js";
 import { parseDay, localDay, routeSearch, routeKey, matchesSaved, tripMatchesRoute, routeChanges } from "./domain/route-state.js";
 import React, { Component, useEffect, useRef, useState } from "react";
 import {connectionAfter} from "./lib/connection-view.js";
@@ -381,21 +383,9 @@ const HOME_T = {
 	gold: "#d7b46a"
 };
 const HOME_ASSETS = {
-	hero: "/graphics/main.png",
 	documents: "/graphics/home/documents.png",
 	hotels: "/graphics/home/hotels.png",
 	services: "/graphics/home/services.png",
-	fullTrip: "/graphics/home/full-trip.png",
-	actionLocation: "/graphics/actions/action-location.png",
-	actionAi: "/graphics/actions/action-ai.png",
-	actionArrow: "/graphics/actions/action-arrow.png",
-	nav: {
-		home: "/graphics/nav/nav-home.png",
-		routes: "/graphics/nav/nav-trips.png",
-		hotels: "/graphics/nav/nav-hotels.png",
-		docs: "/graphics/nav/nav-documents.png",
-		profile: "/graphics/nav/nav-profile.png"
-	}
 };
 function TripCover({ trip, height = 104 }) {
 	const meta = {src:coverSrc(trip), grad:gradFor(String(trip?.dc||"X"))};
@@ -2414,38 +2404,7 @@ function Header({ onBack, title, subtitle, onEdit }) {
   </div>;
 }
 function BottomNav({ tab, setTab, bottomStr = "0px" }) {
-	const items = [
-		[
-			"home",
-			"Главная",
-			HOME_ASSETS.nav.home,
-			I.home
-		],
-		[
-			"routes",
-			"Путешествия",
-			HOME_ASSETS.nav.routes,
-			I.route
-		],
-		[
-			"hotels",
-			"Отели",
-			HOME_ASSETS.nav.hotels,
-			I.hotel
-		],
-		[
-			"docs",
-			"Документы",
-			HOME_ASSETS.nav.docs,
-			I.doc
-		],
-		[
-			"profile",
-			"Профиль",
-			HOME_ASSETS.nav.profile,
-			I.user
-		]
-	];
+  const items = [["home","Главная"],["routes","Поездки"],["hotels","Отели"],["docs","Документы"],["profile","Профиль"]];
 	return <div style={{
 		position: "fixed",
 		bottom: 0,
@@ -2462,9 +2421,9 @@ function BottomNav({ tab, setTab, bottomStr = "0px" }) {
 		borderTop: `1px solid ${HOME_T.border}`,
 		boxShadow: "0 -10px 28px rgba(0,0,0,.18)"
 	}}>
-    {items.map(([k, label, src, fallbackIcon]) => {
+    {items.map(([k, label], index) => {
 		const active = tab === k;
-		return <button key={k} onClick={() => {
+		return <button aria-current={active?"page":undefined} key={k} onClick={() => {
 			trackPage(YM_TAB_PATH[k] || "/" + k, YM_TAB_TITLE[k] || label);
 			if (k === "hotels") trackGoal("hotels_opened");
 			else if (k === "docs") trackGoal("documents_opened");
@@ -2483,30 +2442,10 @@ function BottomNav({ tab, setTab, bottomStr = "0px" }) {
 			padding: "1px 0 0",
 			color: active ? HOME_T.pink : HOME_T.subDim
 		}}>
-        <div style={{
-			width: 42,
-			height: 42,
-			display: "grid",
-			placeItems: "center",
-			flexShrink: 0
-		}}>
-          <UiImage src={src} alt="" style={{
-			width: 38,
-			height: 38,
-			objectFit: "contain",
-			opacity: active ? 1 : .7,
-			filter: active ? "none" : "saturate(.72) brightness(.9)",
-			transition: "opacity .16s ease, filter .16s ease"
-		}} fallback={<Icon d={fallbackIcon} size={24} color={active ? HOME_T.pink : HOME_T.subDim} />} />
-        </div>
-        <span style={{
-			fontSize: 12,
-			lineHeight: 1.05,
-			fontWeight: active ? 700 : 500,
-			whiteSpace: "nowrap"
-		}}>{label}</span>
+        <span className="tw-nav-art"><Plush index={index}/></span>
+        <span style={{fontSize:"clamp(10px,2.95vw,12px)",fontWeight:active?800:600,color:active?"#f4b7ff":"#c7cfe0"}}>{label}</span>
       </button>;
-	})}
+    })}
   </div>;
 }
 function Toast({ msg }) {
@@ -3196,6 +3135,7 @@ function SearchSheet({ form, setForm, onClose, onSubmit, setToast }) {
 	return <>
     <Overlay onClose={onClose}>
       <SheetHead title="Выберите данные для поиска" onClose={onClose} />
+      {form.via && <button className="tw-hub" onClick={()=>setForm({...form,via:null})}>Туда через {form.via.hub} · убрать ×</button>}
       <div style={{
 		display: "flex",
 		flexDirection: "column",
@@ -3235,6 +3175,7 @@ function SearchSheet({ form, setForm, onClose, onSubmit, setToast }) {
 		e.stopPropagation();
 		setForm({
 			...form,
+            via:null,
 			origin: form.dest,
 			dest: form.origin
 		});
@@ -3259,6 +3200,7 @@ function SearchSheet({ form, setForm, onClose, onSubmit, setToast }) {
     {picker && <AirportPicker title={picker === "origin" ? "Откуда" : "Куда"} onClose={() => setPicker(null)} onPick={(a) => {
 		setForm({
 			...form,
+            via:picker==="dest" || a.code===form.via?.code ? null : form.via,
 			[picker]: a
 		});
 		setPicker(null);
@@ -3276,431 +3218,60 @@ function SearchSheet({ form, setForm, onClose, onSubmit, setToast }) {
 	}} />}
   </>;
 }
-function Home({ onSearch, onPickDest, goTab, openServices }) {
-	const ideas = [
-		[
-			"Бали",
-			"через Сингапур",
-			"/graphics/trip-bali.webp",
-			"SIN",
-			"bali"
-		],
-		[
-			"Токио",
-			"через Сеул",
-			"/graphics/trip-tokyo.webp",
-			"ICN",
-			"tokyo"
-		],
-		[
-			"Мальдивы",
-			"через Дубай",
-			"/graphics/trip-maldives.webp",
-			"DXB",
-			"maldives"
-		],
-		[
-			"Пхукет",
-			"через Куала-Лумпур",
-			"/graphics/trip-phuket.webp",
-			"KUL",
-			"phuket"
-		]
-	];
-	const ArrowAsset = ({ size = 38 }) => <UiImage src={HOME_ASSETS.actionArrow} alt="" style={{
-		width: size,
-		height: size,
-		objectFit: "contain"
-	}} fallback={<div style={{
-		width: size,
-		height: size,
-		borderRadius: 12,
-		background: HOME_T.surface3,
-		border: `1px solid ${HOME_T.border}`,
-		display: "grid",
-		placeItems: "center"
-	}}><Icon d={I.arrow} size={17} color={HOME_T.text} /></div>} />;
-	const IdeaCard = ({ name, via, image, code, id }) => <div onClick={() => onPickDest(id)} className="press" style={{
-		position: "relative",
-		flex: "0 0 calc((100% - 16px)/3)",
-		minWidth: 116,
-		height: 111,
-		overflow: "hidden",
-		cursor: "pointer",
-		scrollSnapAlign: "start",
-		borderRadius: 15,
-		border: `1px solid ${HOME_T.border}`,
-		backgroundImage: `url(${image})`,
-		backgroundSize: "cover",
-		backgroundPosition: "70% center",
-		boxShadow: "inset 0 0 34px rgba(0,0,0,.18)"
-	}}>
-    <div style={{
-		position: "absolute",
-		inset: 0,
-		background: "linear-gradient(180deg,rgba(1,6,16,.02) 35%,rgba(1,6,16,.42) 62%,rgba(1,6,16,.94) 100%)"
-	}} />
-    <div style={{
-		position: "absolute",
-		left: 10,
-		right: 10,
-		bottom: 8,
-		minWidth: 0
-	}}>
-      <div style={{
-		color: "#fff",
-		fontFamily: "Sora,sans-serif",
-		fontWeight: 700,
-		fontSize: 14.5,
-		lineHeight: 1.1,
-		textShadow: "0 1px 8px rgba(0,0,0,.55)"
-	}}>{name}</div>
-      <div style={{
-		color: "rgba(255,255,255,.84)",
-		fontSize: 12,
-		lineHeight: 1.2,
-		marginTop: 3,
-		whiteSpace: "nowrap",
-		overflow: "hidden",
-		textOverflow: "ellipsis",
-		textShadow: "0 1px 6px rgba(0,0,0,.6)"
-	}}>{via} → {code}</div>
-    </div>
-  </div>;
-	return <div style={{
-		paddingBottom: 16,
-		animation: "fadeUp .18s ease-out",
-		color: HOME_T.text
-	}}>
-    {}
-    <div style={{ padding: "13px 18px 0" }}>
-      <div style={{
-		display: "flex",
-		alignItems: "center",
-		minHeight: 164,
-		gap: 4
-	}}>
-        <div style={{
-		flex: "1 1 49%",
-		minWidth: 0,
-		position: "relative",
-		zIndex: 2
-	}}>
-          <h1 className="home-compact-title" style={{
-		fontFamily: "Sora,sans-serif",
-		fontSize: 30,
-		lineHeight: 1.08,
-		margin: 0,
-		fontWeight: 800,
-		color: HOME_T.text,
-		letterSpacing: "-.45px"
-	}}>
-            Куда<br />хочется<br />
-            <span style={{
-		background: `linear-gradient(90deg,${HOME_T.pink},${HOME_T.violet} 48%,${HOME_T.cyan})`,
-		WebkitBackgroundClip: "text",
-		WebkitTextFillColor: "transparent"
-	}}>отправиться?</span>
-          </h1>
-          <p style={{
-		color: HOME_T.sub,
-		fontSize: 13,
-		margin: "12px 0 0",
-		lineHeight: 1.42
-	}}>Найдём лучшие маршруты,<br />о которых вы не знали</p>
-        </div>
-        <div style={{
-		flex: "1 1 51%",
-		minWidth: 0,
-		height: 160,
-		overflow: "hidden",
-		display: "flex",
-		alignItems: "center",
-		justifyContent: "flex-end",
-		transform: "translate(7px,-5px)"
-	}}>
-          <UiImage src={HOME_ASSETS.hero} alt="Паспорт и билеты" style={{
-		width: "100%",
-		maxWidth: 178,
-		height: 166,
-		objectFit: "contain",
-		objectPosition: "center",
-		transform: "translateY(-5px)",
-		clipPath: "inset(0 0 7% 0)"
-	}} />
-        </div>
-      </div>
-    </div>
+function Plush({index}) {
+  return <span aria-hidden="true" className="tw-plush" style={{backgroundPosition:(index%3)*50+"% "+Math.floor(index/3)*50+"%"}} />;
+}
 
-    {}
-    <div style={{ padding: "11px 16px 0" }}>
-      <div style={{
-		padding: 1,
-		borderRadius: 21,
-		background: `linear-gradient(100deg,rgba(214,108,241,.54),rgba(126,116,226,.24) 46%,rgba(49,199,243,.52))`
-	}}>
-        <div onClick={onSearch} className="press" style={{
-		minHeight: 58,
-		display: "flex",
-		alignItems: "center",
-		gap: 11,
-		background: `linear-gradient(110deg,${HOME_T.surface2},${HOME_T.surface})`,
-		borderRadius: 20,
-		padding: "7px 8px",
-		cursor: "pointer",
-		boxShadow: "inset 0 1px 0 rgba(255,255,255,.025)"
-	}}>
-          <UiImage src={HOME_ASSETS.actionLocation} alt="" style={{
-		width: 44,
-		height: 44,
-		objectFit: "contain",
-		flexShrink: 0
-	}} fallback={<div style={{
-		width: 44,
-		height: 44,
-		borderRadius: 13,
-		background: HOME_T.surface3,
-		display: "grid",
-		placeItems: "center"
-	}}><Icon d={I.pin} size={20} color={HOME_T.text} /></div>} />
-          <span style={{
-		color: "#aeb6ca",
-		flex: 1,
-		minWidth: 0,
-		fontSize: 15,
-		whiteSpace: "nowrap",
-		overflow: "hidden",
-		textOverflow: "ellipsis"
-	}}>Куда планируете поехать?</span>
-          <UiImage src={HOME_ASSETS.actionAi} alt="Подобрать маршрут" style={{
-		width: 46,
-		height: 46,
-		objectFit: "contain",
-		flexShrink: 0
-	}} fallback={<div style={{
-		width: 46,
-		height: 46,
-		borderRadius: 14,
-		background: HOME_T.surface3,
-		display: "grid",
-		placeItems: "center"
-	}}><Icon d={I.spark} size={19} color={HOME_T.text} /></div>} />
-        </div>
-      </div>
+const ideas = [
+  ["Бали","Сингапур","SIN","bali"],
+  ["Токио","Сеул","ICN","tokyo"],
+  ["Мальдивы","Дубай","DXB","maldives"],
+  ["Пхукет","Куала-Лумпур","KUL","phuket"]
+];
+
+function Home({ onSearch, onPickDest, goTab, openServices, trips, onNewTrip, onOpenTrip }) {
+  const [all,setAll] = useState(false);
+  const trip = trips.filter(t=>!["completed","cancelled"].includes(tripPhase(t).key))
+    .sort((a,b)=>(a.df||"9999").localeCompare(b.df||"9999"))[0];
+  const date = trip && parseDay(trip.df);
+  return <main className="tw-home">
+    <header>
+      <div><h1>Куда<br/><span>отправимся?</span></h1>
+      <p>Найдём перелёты с интересными пересадками</p></div>
+      <Plush index={7}/>
+    </header>
+    <button className="tw-search" onClick={onSearch}>
+      <Plush index={6}/><span><small>Авиабилеты</small>Куда летим?</span>
+      <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="10" cy="10" r="7"/><path d="M15 15L22 22"/></svg>
+    </button>
+    <section aria-label="Помощь в поездке" className="tw-tools">
+      {[
+        ["documents","Документы","Визы, анкеты и помощь ИИ",()=>goTab("docs")],
+        ["hotels","Отели","Промокоды и скидки",()=>goTab("hotels")],
+        ["services","Сервисы","Бизнес-залы, eSIM и страховка",openServices]
+      ].map(([id,label,sub,action])=><button key={id} onClick={action}>
+        <img alt="" src={HOME_ASSETS[id]}/>
+        <span><strong>{label}</strong><small>{sub}</small></span>
+      </button>)}
+    </section>
+    <div className="tw-heading"><h2>Идеи маршрутов</h2><Plush index={5}/>
+      <button aria-expanded={all} aria-controls="tw-ideas" onClick={()=>setAll(!all)}>{all?"Свернуть":"Все 4"}</button>
     </div>
-
-    {}
-    <div style={{
-		padding: "9px 16px 0",
-		display: "grid",
-		gridTemplateColumns: "minmax(0,.94fr) minmax(0,1.54fr)",
-		gap: 8,
-		height: 210
-	}}>
-      <div onClick={() => goTab("docs")} className="press" style={{
-		position: "relative",
-		overflow: "hidden",
-		cursor: "pointer",
-		background: `linear-gradient(155deg,${HOME_T.surface2},${HOME_T.surface})`,
-		border: `1px solid ${HOME_T.border}`,
-		borderRadius: 18,
-		boxShadow: "inset 0 1px 0 rgba(255,255,255,.025)"
-	}}>
-        <UiImage src={HOME_ASSETS.documents} alt="Документы" style={{
-		position: "absolute",
-		left: -2,
-		top: 1,
-		width: "101%",
-		height: 129,
-		objectFit: "contain",
-		objectPosition: "center top"
-	}} />
-        <div style={{
-		position: "absolute",
-		left: 13,
-		right: 10,
-		bottom: 11
-	}}>
-          <div style={{
-		fontFamily: "Sora,sans-serif",
-		fontWeight: 700,
-		color: HOME_T.text,
-		fontSize: 15
-	}}>Документы</div>
-          <div style={{
-		color: HOME_T.subDim,
-		fontSize: 12,
-		lineHeight: 1.23,
-		marginTop: 3,
-		paddingRight: 38
-	}}>Визы, чек-листы и помощь ИИ</div>
-        </div>
-        <div style={{
-		position: "absolute",
-		right: 9,
-		bottom: 8
-	}}><ArrowAsset size={36} /></div>
-      </div>
-
-      <div style={{
-		display: "grid",
-		gridTemplateRows: "1fr 1fr",
-		gap: 8,
-		minWidth: 0
-	}}>
-        <div onClick={() => goTab("hotels")} className="press" style={{
-		position: "relative",
-		overflow: "hidden",
-		cursor: "pointer",
-		display: "grid",
-		gridTemplateColumns: "55% 45%",
-		alignItems: "stretch",
-		background: `linear-gradient(140deg,${HOME_T.surface2},${HOME_T.surface})`,
-		border: `1px solid ${HOME_T.border}`,
-		borderRadius: 18
-	}}>
-          <UiImage src={HOME_ASSETS.hotels} alt="Отели" style={{
-		width: "100%",
-		height: "100%",
-		objectFit: "contain",
-		objectPosition: "center"
-	}} />
-          <div style={{
-		position: "relative",
-		minWidth: 0,
-		padding: "13px 8px 8px 2px"
-	}}>
-            <div style={{
-		fontFamily: "Sora,sans-serif",
-		fontWeight: 700,
-		color: HOME_T.text,
-		fontSize: 14.8,
-		lineHeight: 1.08
-	}}>Отели</div>
-            <div style={{
-		color: HOME_T.subDim,
-		fontSize: 12,
-		lineHeight: 1.22,
-		marginTop: 4,
-		maxWidth: 72
-	}}>Промокоды и скидки</div>
-            <div style={{
-		position: "absolute",
-		right: 7,
-		bottom: 6
-	}}><ArrowAsset size={34} /></div>
-          </div>
-        </div>
-
-        <div onClick={openServices} className="press" style={{
-		position: "relative",
-		overflow: "hidden",
-		cursor: "pointer",
-		display: "grid",
-		gridTemplateColumns: "55% 45%",
-		alignItems: "stretch",
-		background: `linear-gradient(140deg,${HOME_T.surface2},${HOME_T.surface})`,
-		border: `1px solid ${HOME_T.border}`,
-		borderRadius: 18
-	}}>
-          <UiImage src={HOME_ASSETS.services} alt="Сервисы" style={{
-		width: "100%",
-		height: "100%",
-		objectFit: "contain",
-		objectPosition: "center"
-	}} />
-          <div style={{
-		position: "relative",
-		minWidth: 0,
-		padding: "12px 7px 8px 2px"
-	}}>
-            <div style={{
-		fontFamily: "Sora,sans-serif",
-		fontWeight: 700,
-		color: HOME_T.text,
-		fontSize: 14.8,
-		lineHeight: 1.08
-	}}>Сервисы</div>
-            <div style={{
-		color: HOME_T.subDim,
-		fontSize: 12,
-		lineHeight: 1.2,
-		marginTop: 4,
-		maxWidth: 76
-	}}>Бизнес-залы, eSIM и страховка</div>
-            <div style={{
-		position: "absolute",
-		right: 7,
-		bottom: 6
-	}}><ArrowAsset size={34} /></div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    {}
-    <div style={{ padding: "12px 16px 0" }}>
-      <div style={{
-		fontFamily: "Sora,sans-serif",
-		fontWeight: 700,
-		color: HOME_T.text,
-		fontSize: 16,
-		margin: "0 0 9px 4px"
-	}}>Идеи для выгодных маршрутов ✨</div>
-      <div className="carousel" style={{
-		display: "flex",
-		gap: 8,
-		overflowX: "auto",
-		paddingBottom: 2,
-		scrollSnapType: "x proximity"
-	}}>
-        {ideas.map(([name, via, image, code, id]) => <IdeaCard key={name} name={name} via={via} image={image} code={code} id={id} />)}
-      </div>
-    </div>
-
-    {}
-    <div style={{ padding: "9px 16px 0" }}>
-      <div onClick={() => goTab("routes")} className="press" style={{
-		minHeight: 88,
-		display: "grid",
-		gridTemplateColumns: "35% minmax(0,1fr) 48px",
-		alignItems: "center",
-		gap: 7,
-		overflow: "hidden",
-		cursor: "pointer",
-		background: `linear-gradient(120deg,${HOME_T.surface2},${HOME_T.surface})`,
-		border: `1px solid ${HOME_T.borderStrong}`,
-		borderRadius: 18,
-		padding: "4px 8px 4px 5px"
-	}}>
-        <UiImage src={HOME_ASSETS.fullTrip} alt="Подготовка поездки" style={{
-		width: "100%",
-		height: 82,
-		objectFit: "contain",
-		objectPosition: "center"
-	}} />
-        <div style={{ minWidth: 0 }}>
-          <div style={{
-		fontFamily: "Sora,sans-serif",
-		fontWeight: 700,
-		color: HOME_T.text,
-		fontSize: 14.2,
-		lineHeight: 1.1
-	}}>Подготовьте<br />поездку целиком</div>
-          <div style={{
-		color: HOME_T.subDim,
-		fontSize: 12,
-		lineHeight: 1.24,
-		marginTop: 5
-	}}>Документы, билеты и полезные сервисы</div>
-        </div>
-        <div style={{
-		display: "grid",
-		placeItems: "center"
-	}}><ArrowAsset size={46} /></div>
-      </div>
-    </div>
-  </div>;
+    <section id="tw-ideas" aria-label="Идеи маршрутов" className={all?"expanded":""}>
+      {ideas.map(([city,hub,code,id],i)=><button key={id} onClick={()=>onPickDest(id,{code,hub})}>
+        <span aria-hidden="true" style={{backgroundPosition:(i%2?"99.6%":"0.4%")+" "+(i>1?"99.6%":"0.4%")}}/>
+        <strong>{city}</strong><small>через {hub}</small>
+      </button>)}
+    </section>
+    <button className="tw-plan" onClick={trip?()=>onOpenTrip(trip.id):onNewTrip}>
+      <Plush index={8}/>
+      <span>{trip && <small>{date?fmtShort(date)+" · ":""}Готово {tripProgress(trip).pct}%</small>}
+        <strong>{trip?trip.title||"Моя поездка":"Спланировать поездку"}</strong>
+        <small>{trip?nextAction(trip)?.title||"Открыть план":"Билеты, жильё и документы в одном плане"}</small>
+      </span><b aria-hidden="true">→</b>
+    </button>
+    {trip && <button className="tw-add" onClick={onNewTrip}>＋ Создать поездку</button>}
+  </main>;
 }
 function Skeleton() {
 	return <div style={{
@@ -3861,7 +3432,10 @@ function RouteCard({ query, r, onOpen, liked, onLike, i }) {
 }
 function Results({ query, form, onShift, routes, loading, error, onRetry, onBack, onEdit, onOpen, isLiked, onLike }) {
   const [sort,setSort] = useState("best");
-  const visible = orderedRoutes(routes,sort);
+  const [ignoreVia,setIgnoreVia]=useState(false);
+  const hub=form.via;
+  const filtered=hub&&!ignoreVia?routes.filter(r=>viaOutbound(r,hub.code)):routes;
+  const visible = orderedRoutes(filtered,sort);
   const chip = active => ({
     minHeight:40, padding:"7px 11px", borderRadius:14, cursor:"pointer",
     background:active?GRAD.violet:T.card, color:active?"white":T.text, fontWeight:700,
@@ -3892,14 +3466,17 @@ function Results({ query, form, onShift, routes, loading, error, onRetry, onBack
 		fontWeight: 800,
 		fontSize: 20,
 		color: T.text
-	}}>{loading ? "Ищем лучшие варианты…" : routes.length ? <>{routes.length} {plural(routes.length, "маршрут", "маршрута", "маршрутов")}</> : "Попробуйте соседние даты"}</div>
+	}}>{loading ? "Ищем лучшие варианты…" : visible.length ? <>{visible.length} {plural(visible.length, "маршрут", "маршрута", "маршрутов")}</> : hub && !ignoreVia ? "Нет совпадений для этой пересадки" : "Попробуйте соседние даты"}</div>
+      {hub && !loading && <button className="tw-hub" onClick={()=>setIgnoreVia(!ignoreVia)}>
+        {ignoreVia?"Только через "+hub.hub:"Через "+hub.hub+" · Показать все ("+routes.length+")"}
+      </button>}
       <div style={{
 		color: T.subd,
 		fontSize: 12.5,
 		marginTop: 4
 	}}>{query.priceNotice || "Цена и наличие мест уточняются при переходе к продавцу."}</div>
     </div>
-    {!loading && routes.length>1 && <div style={{display:"flex",flexWrap:"wrap",padding:"12px 20px 0",gap:6}}>{[["best","Выбор"],["price","Дешевле"],["time","Быстрее"],...(routes.some(r=>r.stopover)?[["stops","Со стоповером"]]:[])].map(([key,title])=><button type="button" key={key} aria-pressed={sort===key} style={chip(sort===key)} onClick={()=>setSort(key)}>{title}</button>)}</div>}
+    {!loading && visible.length>1 && <div style={{display:"flex",flexWrap:"wrap",padding:"12px 20px 0",gap:6}}>{[["best","Выбор"],["price","Дешевле"],["time","Быстрее"],...(visible.some(r=>r.stopover)?[["stops","Со стоповером"]]:[])].map(([key,title])=><button type="button" key={key} aria-pressed={sort===key} style={chip(sort===key)} onClick={()=>setSort(key)}>{title}</button>)}</div>}
     <div style={{
 		padding: "16px 20px 8px",
 		display: "flex",
@@ -3910,7 +3487,7 @@ function Results({ query, form, onShift, routes, loading, error, onRetry, onBack
 		0,
 		1,
 		2
-	].map((i) => <Skeleton key={i} />) : visible.length ? visible.map((r, i) => <RouteCard query={query} key={r.id} r={r} i={i} liked={isLiked(r)} onLike={onLike} onOpen={() => onOpen(r)} />) : <Empty onEdit={onEdit} />}
+	].map((i) => <Skeleton key={i} />) : visible.length ? visible.map((r, i) => <RouteCard query={query} key={r.id} r={r} i={i} liked={isLiked(r)} onLike={onLike} onOpen={() => onOpen(r)} />) : hub&&!ignoreVia&&routes.length ? <p>Среди найденных рейсов нет подтверждённой пересадки через {hub.hub} на пути туда.</p> : <Empty onEdit={onEdit} />}
     </div></>}
   </div>;
 }
@@ -17038,7 +16615,8 @@ function App() {
 		setLoading(true);
 		setSearchError(false);
 		const recForm = {
-			origin: ff.origin,
+			via: ff.via,
+            origin: ff.origin,
 			dest: ff.dest,
 			round: ff.round,
 			dep: iso(ff.dep),
@@ -17532,12 +17110,13 @@ function App() {
 		setTab("hotels");
 		setStack([]);
 	};
-	const openSheetWithDest = (id) => {
+	const openSheetWithDest = (id,via) => {
 		setFlow(null);
 		const a = byDest(id);
 		setForm((f) => ({
 			...f,
-			dest: a
+			via: f.origin?.code===via?.code ? null : via,
+            dest: a
 		}));
 		setSheet(true);
 	};
@@ -17743,7 +17322,7 @@ function App() {
 			setStack([]);
 		}} onTakeTrip={askTakeTrip} takeLabel={flow && flow.kind === "tickets" && scopedTrip ? `Добавить в ${scopedTrip.title}` : null} inTrip={!!(selected && trips.some(t=>tripMatchesRoute(t,selected,lastSearchRef.current)))} />;
 		else if (top === "results") {
-			main = <Results query={query} form={submittedForm.current || form} onShift={next=>{
+			main = <Results key={searchSequence.current} query={query} form={submittedForm.current || form} onShift={next=>{
         setForm(next);
         trackGoal("flight_dates_shifted",{direction:localDay(next.dep)<query.depISO?"earlier":"later"});
         runSearch(next);
@@ -17763,8 +17342,9 @@ function App() {
 			setForm(f);
 			runSearch(f);
 		}} />;
-	} else if (tab === "home") main = <Home onSearch={() => {
-		setFlow(null);
+  } else if (tab === "home") main = <Home trips={trips} onOpenTrip={openTripScreen} onNewTrip={()=>setNewTrip(true)} onSearch={() => {
+    setForm(f=>({...f,via:null}));
+    setFlow(null);
 		setSheet(true);
 	}} onPickDest={openSheetWithDest} goTab={(k) => {
 		setFlow(null);

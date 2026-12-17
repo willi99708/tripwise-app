@@ -1,0 +1,49 @@
+.tw-plush{display:block;flex:none;aspect-ratio:1;background:url(/graphics/soft-travel.webp) no-repeat;background-size:300% 300%}
+.tw-nav-art{width:36px}
+[aria-current=page] .tw-nav-art{filter:drop-shadow(0 0 7px #c382ff8a)}
+.tw-home{padding:4px clamp(12px,4vw,18px) 16px;color:#f8f9ff;line-height:1.25;overflow-wrap:anywhere}
+.tw-home button{display:flex;text-align:left;align-items:center;gap:10px;border-radius:19px;min-width:0;background:#0b1b2c;border:1px solid #253953;padding:12px;touch-action:manipulation}
+.tw-home button:active{filter:brightness(1.25)}
+.tw-home header,.tw-heading{display:flex;align-items:center}
+.tw-home header{background:radial-gradient(ellipse at 82% 50%,#39226280,transparent 48%);padding:8px 0 18px}
+.tw-home header>div{flex:1}
+.tw-home header .tw-plush{width:38%}
+.tw-home h1,.tw-home h2{margin:0;letter-spacing:-.035em;font-weight:800}
+.tw-home h1{font-size:clamp(25px,7.65vw,33px);line-height:1.12}
+.tw-home h1 span{background:linear-gradient(102deg,#ed99ff,#99a6ff,#53dcff);background-clip:text;color:transparent}
+.tw-home p,.tw-home small{font-size:13px;line-height:1.35;color:#c7d4e8;font-weight:500}
+.tw-home p{font-size:14px;margin:10px 0 0}
+.tw-home strong,.tw-home small{display:block}
+.tw-home strong{font-size:16px;margin:3px 0}
+.tw-home .tw-search{width:100%;font-size:18px;font-weight:800;padding:9px 16px 9px 12px;background:linear-gradient(110deg,#281c48,#092738) padding-box,linear-gradient(110deg,#c679ff,#36d1f2) border-box;border-color:transparent}
+.tw-search svg,.tw-heading button{margin-left:auto}
+.tw-search .tw-plush{width:44px}
+.tw-tools{display:grid;grid-template-columns:36% 1fr;gap:10px;margin:12px 0 8px}
+.tw-tools button{padding:9px;gap:7px;min-height:98px}
+.tw-tools img{width:39%;aspect-ratio:1;object-fit:contain;flex:none}
+.tw-tools button:first-child{grid-row:span 2;flex-direction:column;align-items:stretch;justify-content:center}
+.tw-tools button:first-child img{width:100%}
+.tw-heading{gap:6px;margin:2px 0 4px}
+.tw-home h2{font-size:19px}
+.tw-heading .tw-plush{width:24px}
+.tw-heading button,.tw-home .tw-add{background:none;border:none;color:#dab4ff;font-weight:700;font-size:14px;padding:0 3px}
+#tw-ideas{display:flex;overflow-x:auto;gap:10px;scroll-snap-type:x proximity;overscroll-behavior-x:contain;padding:3px;margin:-3px}
+#tw-ideas.expanded{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+#tw-ideas button{position:relative;isolation:isolate;overflow:hidden;border:0;flex:0 0 max(144px,40%);aspect-ratio:1;flex-direction:column;align-items:flex-start;justify-content:flex-end;gap:0;padding:10px;scroll-snap-align:start}
+#tw-ideas button span,#tw-ideas button:before{position:absolute;inset:-1px;z-index:-2;background:url(/graphics/soft-places.webp) no-repeat;background-size:202% 202%}
+#tw-ideas button:before{content:"";background:linear-gradient(transparent 30%,#020719ed 95%);z-index:-1}
+#tw-ideas small,.tw-plan small{color:#f2efff}
+.tw-home .tw-plan{width:100%;margin-top:14px;background:radial-gradient(circle at 15% 80%,#a660df,transparent 38%),linear-gradient(125deg,#563998,#382880 64%,#244b90);border-color:#9877e0;padding:12px 10px}
+.tw-plan .tw-plush{width:26%}
+.tw-plan b{font-size:21px;margin-left:auto}
+.tw-home .tw-add{margin:auto}
+button.tw-hub{background:#302452;color:#f0e3ff;font-size:14px;margin:8px 0}
+@media(max-width:365px){
+ .tw-tools{gap:7px;grid-template-columns:37% 1fr}
+ .tw-tools button{padding:7px}
+ .tw-tools img{width:32%}
+ .tw-tools strong{font-size:15px}
+ .tw-home header .tw-plush{width:36%}
+ .tw-home header p{font-size:13px}
+ .tw-nav-art{width:31px}
+}
