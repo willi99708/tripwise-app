@@ -1,5 +1,6 @@
 import "./home.css";
 import "./journeys.css";
+import {vacant,occupied,itinerary,stopError,ticketSummary,ticketSync,visiblePolls,syncProblem} from "./domain/journey.js";
 import {viaOutbound,extraCountry,previousFare,nextEvent,calendarGap,homePlace} from "./domain/home.js";
 import { parseDay, localDay, routeSearch, routeKey, matchesSaved, tripMatchesRoute, routeChanges } from "./domain/route-state.js";
 import React, { Component, useEffect, useRef, useState } from "react";
@@ -1929,7 +1930,7 @@ function stripServerFields(trip) {
 async function syncTripToServer(trip, baseRevision) {
 	if (!trip) return { ok: false };
 	const d = await sharedApi("save-trip", {
-		trip: stripServerFields(trip),
+		trip: stripServerFields(ticketSync(trip)),
 		baseRevision: baseRevision == null ? trip.revision || 0 : baseRevision
 	});
 	if (!d.ok && d.error !== "revision conflict") console.warn("[TripWiseAI] save-trip failed", d.error);
@@ -8396,6 +8397,19 @@ const isDomesticTrip = (t) => {
 	return !!home && !!dest && home === dest;
 };
 const tripDocs = (t) => {
+  const points=itinerary(t);
+  if(points.length){
+    const bare={...t,checks:{...t.checks,stopsV1:undefined}};
+    const result=tripDocs(bare).map(d=>({...d,country:d.country||t.country,entry:points.find(x=>x.kind==="main")?.from||t.df}));
+    for(const point of points){
+      if(point.kind==="main")continue;
+      const country=point.country.trim(), transit=point.kind==="transit";
+      const rules=visaRulesRemote()[country]||DOC_MATRIX[country];
+      const list=transit||!rules?[{id:"entry",name:transit?"Проверить условия транзита":"Проверить документы для въезда",required:true,E:9999,P:0}]:tripDocs({...bare,docsExtra:[],country,destinationCountry:country,domestic:!!t.originCountry&&t.originCountry===country});
+      for(const d of list)result.push({...d,sourceId:d.id,country,entry:point.from||t.df,id:(point.id+"_"+d.id).slice(0,64),name:point.city+" · "+d.name});
+    }
+    return result;
+  }
 	const domestic = isDomesticTrip(t);
 	const remote = visaRulesRemote()[t && t.country] || null;
 	const remoteDocs = remote && Array.isArray(remote.documents) ? remote.documents.map((d, i) => ({
@@ -8421,7 +8435,7 @@ const tripDocs = (t) => {
 	return [...base, ...extra];
 };
 const docInfoFor = (doc) => {
-	const base = DOC_INFO[doc && doc.id] || {}, ri = doc && doc.info && typeof doc.info === "object" ? doc.info : {};
+	const base = DOC_INFO[doc && (doc.sourceId||doc.id)] || {}, ri = doc && doc.info && typeof doc.info === "object" ? doc.info : {};
 	return {
 		...base,
 		...ri,
@@ -8474,7 +8488,7 @@ function nextAction(t) {
 		x,
 		c: tripDocCompletion(t, x)
 	})).filter((r) => !r.c.all);
-	const stOf = (x) => docStatus(x, t.df);
+	const stOf = (x) => docStatus(x,x.entry||t.df);
 	const urgent = un.find((r) => ["urgent", "late"].includes(stOf(r.x).key));
 	if (urgent) return {
 		block: "docs",
@@ -8500,7 +8514,7 @@ function nextAction(t) {
 		act: "tickets",
 		tone: T.violet
 	};
-	if (b.tickets && hasFlight && !checks.tickets) return {
+	if (b.tickets && hasFlight && !ticketSummary(t).all) return {
 		block: "tickets",
 		title: "Подтвердите покупку билетов",
 		sub: "перелёт уже в плане",
@@ -8538,7 +8552,7 @@ function nextAction(t) {
 		const gap = lodgingGap(t);
 		if (gap) return {
 			block: "lodging",
-			title: "Проверьте ночи без жилья",
+			title: gap.city ? "Проверьте жильё · "+gap.city : "Проверьте ночи без жилья",
 			sub: `Нет подтверждённой брони: ${fmtShort(parseDay(gap.from))} — ${fmtShort(parseDay(gap.to))}`,
 			btn: "К жилью",
 			act: "hotels",
@@ -8650,6 +8664,99 @@ const isSlot=tr=>!tr.memberId && (!tr.name || /^Путешественник\s+\
 function Slot(){
   return <svg viewBox="0 0 24 24" className="jr-slot" role="img" aria-label="Свободное место" fill="none" stroke="currentColor" strokeWidth="1.6"><circle cx="12" cy="8" r="3.4"/><path d="M5 20v-1a7 5 0 0 1 14 0v1"/></svg>
 }
+
+const stopKinds={main:"Цель поездки",visit:"Остановка",stop:"Стоповер",transit:"Транзит без выхода"};
+const mainStop=t=>({id:"main",kind:"main",city:t.dcName||t.country||"",country:t.country||"",from:"",to:""});
+function searchStops(r,city,country){
+  const stop=r.outbound?.stopover||r.stopover;
+  if(!stop||stop.kind==="layover"||!city||!country)return {};
+  const airport=AIRPORTS.find(a=>a.code===stop.hubCode||a.city===stop.city);
+  if(!airport||airport.city===city)return {};
+  return {stopsV1:[{id:"hub",kind:"stop",city:airport.city,country:airport.country,from:"",to:""},mainStop({dcName:city,country})]};
+}
+const routeText=t=>itinerary(t).map(x=>x.city).join(" → ");
+function StopEditor({rows,change,from,to}){
+  const err=stopError(rows,from,to);
+  function move(i,d){
+    const copy=rows.slice();
+    copy.splice(i+d,0,...copy.splice(i,1));change(copy)
+  }
+  return <div className="tw-stops">
+    {rows.map((x,i)=>{
+      const patch=data=>change(rows.map(r=>r.id===x.id?{...r,...data}:r));
+      return <section key={x.id}>
+        <header><b>{i+1} · {stopKinds[x.kind]}</b>
+          {i>0&&<button aria-label="Раньше" onClick={()=>move(i,-1)}>↑</button>}
+          {i+1<rows.length&&<button aria-label="Позже" onClick={()=>move(i,1)}>↓</button>}
+          {x.kind!=="main"&&<button aria-label="Убрать остановку" onClick={()=>change(rows.filter(r=>r.id!==x.id))}>×</button>}
+        </header>
+        <input aria-label="Город" placeholder="Город" maxLength={100} value={x.city} onChange={e=>{
+          const city=e.target.value, match=AIRPORTS.find(a=>a.city.toLowerCase()===city.trim().toLowerCase());
+          patch({city,...(match?{country:match.country}:{})})
+        }}/>
+        <input aria-label="Страна или территория" placeholder="Страна или территория" maxLength={100} value={x.country} onChange={e=>patch({country:e.target.value})}/>
+        {x.kind!=="main"&&<div className="tw-kinds">{["stop","visit","transit"].map(k=><button key={k} aria-pressed={x.kind===k} onClick={()=>patch({kind:k})}>{stopKinds[k]}</button>)}</div>}
+        <DateRangeField journey title={x.city||"Даты остановки"} placeholder="Даты остановки · по желанию" allowSameDay from={x.from} to={x.to} onChange={(a,b)=>patch({from:a,to:b})}/>
+        {x.from&&<button onClick={()=>patch({from:"",to:""})}>Сбросить даты остановки</button>}
+      </section>
+    })}
+    {rows.length<24&&<button onClick={()=>change([...rows,{id:"p"+Date.now(),kind:"visit",city:"",country:"",from:"",to:""}])}>＋ Добавить направление</button>}
+    {err&&<p role="alert">{err}</p>}
+  </div>
+}
+function RouteSettings({trip,close,save}){
+  const [rows,change]=useState(()=>itinerary(trip).length?itinerary(trip):[mainStop(trip)]);
+  const [df,setDf]=useState(trip.df||""),[dt,setDt]=useState(trip.dt||"");
+  return <Overlay journey full zIndex={101} onClose={close}><SheetHead art="calendar" title="Маршрут и даты" onClose={close}/>
+    <DateRangeField journey title="Вся поездка" from={df} to={dt} allowSameDay onChange={(a,b)=>{setDf(a);setDt(b)}}/>
+    <StopEditor rows={rows} change={change} from={df} to={dt}/>
+    <button className="jr-primary" disabled={!!stopError(rows,df,dt)} onClick={()=>{
+      const main=rows.find(x=>x.kind==="main"),city=main.city.trim(),country=main.country.trim();
+      save(x=>({...x,df,dt,title:x.title===x.dcName||x.title?.startsWith(x.dcName+" · ")?city:x.title,
+        dcName:city,country,destinationCountry:country,dc:city===x.dcName&&country===x.country?x.dc:AIRPORTS.find(a=>a.city===city&&a.country===country)?.code||"",
+        domestic:!!x.originCountry&&x.originCountry===country,checks:{...x.checks,stopsV1:rows}}));close()
+    }}>Сохранить маршрут</button>
+  </Overlay>
+}
+function PersonalTasks({trip,tr,update}){
+  const tasks=trip.travelerStates?.[tr.id]?.tasks||[];
+  const [name,setName]=useState(""),[busy,setBusy]=useState(false);
+  const lock=useRef(false);
+  const save=async(items,item)=>{
+    if(lock.current)return;
+    lock.current=true;setBusy(true);
+    try{if(await update(tr,items,item))setName("")}
+    finally{lock.current=false;setBusy(false)}
+  };
+  return <div className="tw-tasks"><h3>Личные задачи</h3>
+    {tasks.map(x=><button key={x.id} aria-pressed={x.done} disabled={busy} onClick={()=>{
+      const next={...x,done:!x.done};save(tasks.map(y=>y.id===x.id?next:y),next)
+    }}>{x.done?"✓":"○"} {x.name}</button>)}
+    {tasks.length<50&&<div><input maxLength={120} value={name} placeholder="Добавить задачу" onChange={e=>setName(e.target.value)}/><button aria-label="Добавить задачу" disabled={busy||!name.trim()} onClick={()=>{
+      const x={id:"task"+Date.now(),name:name.trim(),done:false};save([...tasks,x],x)
+    }}>＋</button></div>}
+  </div>
+}
+function FocusSwitch({personal,common,options,act,run,choose,personalAction,expenses}){
+  const [mine,setMine]=useState(true);
+  const used=mine&&personal;
+  const categories=[["doc","docs","Документы"],["task","prep","Сборы"],["ask","friends","Решения"],["money","budget","Расходы"]];
+  const choices=personal?categories.map(([key,art,label])=>{
+    const items=personal.items.filter(i=>i.kind===key),todo=items.find(i=>!i.done);
+    return {key,art,label,title:todo?.label||(key==="money"?expenses:items.length?"Всё готово":label),count:key==="money"?expenses:items.length?items.filter(i=>i.done).length+"/"+items.length:"—",btn:({doc:"К документам",task:"К задачам",ask:"К вопросам",money:"К бюджету"})[key]}
+  }):[];
+  const first=personal?.items.find(x=>!x.done);
+  const next=first?choices.find(x=>x.key===first.kind):null;
+  const recommendation=next?{title:next.title,btn:next.btn,sub:"Личная задача"}:{title:"Личных задач пока нет",btn:"Посмотреть общий план"};
+  return <section className="jr-focus tw-focus">
+    {personal&&<nav className="tw-scope">{[[true,"Моя подготовка",personal.total?personal.pct+"%":"—"],[false,"Общая",common.pct+"%"]].map(([key,label,n])=>
+      <button key={label} aria-pressed={mine===key} onClick={()=>setMine(key)}>{label}<b>{n}</b></button>)}</nav>}
+    <PlanFocus key={used?"mine":"shared"} pct={used?personal.pct:common.pct} options={used?choices:options}
+      act={used?recommendation:act} run={used?()=>next?personalAction(next.key):setMine(false):run} choose={used?personalAction:choose}/>
+  </section>
+}
+
+
 function Departure({trip,clock,onClick}){
   const flight=clock.timeline.find(x=>x.type==="flight"&&x.raw?.direction!=="return"&&x.date>=clock.today&&x.date<=trip.df);
   const day=flight?.date||trip.df, gap=calendarGap(clock.today,day);
@@ -8657,11 +8764,11 @@ function Departure({trip,clock,onClick}){
   const short=gap<=6;
   return <button className="jr-depart" onClick={onClick}>
     <span><b>{flight?"Вылет":"Поездка"} {gap===0?"сегодня":gap===1?"завтра":"через "+gap+" "+plural(gap,"день","дня","дней")}</b>
-    <small>{fmtShort(parseDay(day))}{flight?.time&&" · "+flight.time} ›</small></span>
+    <small>{short?fmtShort(parseDay(day)):""}{flight?.time&&(short?" · ":"")+flight.time} ›</small></span>
     {short?<span className="jr-week">{Array.from({length:7},(_,i)=>{
       const d=parseDay(clock.today);d.setDate(d.getDate()+i);
       return <span key={i} data-start={i===gap} data-current={!i}>{["Вс","Пн","Вт","Ср","Чт","Пт","Сб"][d.getDay()]}<strong>{d.getDate()}</strong></span>
-    })}</span>:<span className="jr-path">Сегодня <i/>{flight?"✈":"●"} {fmtShort(parseDay(day))}</span>}
+    })}</span>:<span className="jr-path">Сегодня · {fmtShort(parseDay(clock.today))} <i><img alt="" src={atlasArt("plane")} style={{left:Math.min(96,Math.max(4,100-gap*100/30))+"%"}}/></i> {fmtShort(parseDay(day))}</span>}
   </button>
 }
 function PlanFocus({options,act,pct,run,choose}){
@@ -8670,7 +8777,7 @@ function PlanFocus({options,act,pct,run,choose}){
   return <section className="jr-focus">
     <JourneyProgress pct={pct}/>
     <nav className="jr-options">{options.map(o=><button key={o.key} aria-pressed={o===current} onClick={()=>setSelected(o===current?"":o.key)}>
-      <img alt="" src={planArt(o.key)}/>{o.label}<small>{o.count}</small></button>)}</nav>
+      <img alt="" src={planArt(o.art||o.key)}/>{o.label}<small>{o.count}</small></button>)}</nav>
     <div><div><small>{current?<button className="jr-reset" onClick={()=>setSelected("")}>К рекомендации ↩</button>:"Рекомендуем"}</small>
     <h2>{current?.title||act.title}</h2>{!current&&<small>{act.sub}</small>}</div></div>
     <button className="jr-main" onClick={current?()=>choose(current.key):run}>{current?.btn||act.btn||"Открыть"} <Icon d={I.arrow} size={16} color="#001831"/></button>
@@ -8847,14 +8954,15 @@ function TripCard({t,onOpen,featured=false}){
   const target=st.live?"timeline":prep&&step.act==="overview"?"settings":prep?({services:"extras",prep:"extras"})[step.block]||step.block:null;
   return <article className={"jr-card"+(featured?" jr-featured":st.draft?" jr-draft":"")} style={v.style}>
     <button className="jr-over" onClick={()=>onOpen(t.id)} aria-label={"Открыть поездку "+v.title}>
-      <span><strong>{v.title}</strong> {v.detail && <span>{v.detail}</span>}
-      <small>{v.dates}</small>{!st.draft&&<small>{st.label}</small>}{featured&&t.route?.codes&&<small>{t.route.codes}</small>}</span>
+      <span>{featured&&<small className="tw-kicker">{st.live?"Сейчас в пути":"Ближайшая поездка"}</small>}<strong>{v.title}</strong> {v.detail && <span>{v.detail}</span>}
+      <small>{v.dates}</small>{!st.draft&&<small>{st.label}</small>}{featured&&(routeText(t)||t.route?.codes)&&<small>{routeText(t)||t.route?.codes}</small>}</span>
       <img src={v.img} loading="lazy" alt=""/>
     </button>
     <div className="jr-meta">
-      <button aria-label={"Состав группы, "+people.length} onClick={()=>onOpen(t.id,"people")}><JourneyFaces people={people} members={t.members||[]}/>{people.length>4?"+"+(people.length-4):null}</button>
-      {prep && <JourneyProgress pct={tripProgress(t).pct}/>}
+      <button aria-label={"Состав группы, "+people.length} onClick={()=>onOpen(t.id,"people")}><JourneyFaces people={people} members={t.members||[]}/>{people.length>4?"+"+(people.length-4):null}{featured&&<small>{people.filter(x=>!isSlot(x)).length} из {people.length}</small>}</button>
+      {prep && !featured && <JourneyProgress pct={tripProgress(t).pct}/>}
     </div>
+    {prep&&featured&&<JourneyProgress pct={tripProgress(t).pct}/>}
     <button className="jr-action" onClick={()=>onOpen(t.id,target)}>
       <span>{(prep||st.live)&&<small>{st.live?st.moment:step.block?"Следующий шаг":"Подготовка"}</small>}
       {st.live?st.event?.title || "Открыть таймлайн":st.draft?"Продолжить планирование":st.past?"Посмотреть поездку":step.block?step.title:"Всё готово"}</span>
@@ -8963,6 +9071,7 @@ function tripTimeline(t) {
 		});
 	};
 	const startDate = String(t && t.df || "").slice(0, 10), endDate = String(t && t.dt || t && t.df || "").slice(0, 10);
+  for(const point of itinerary(t))if(point.from)add({type:"stop",date:point.from,id:"stop-"+point.id,title:point.city,sub:stopKinds[point.kind]+" · "+point.country,location:point.city,raw:point});
 	if (startDate) add({
 		id: "trip-start",
 		type: "trip-start",
@@ -9070,7 +9179,7 @@ function tripTimeline(t) {
 	return out.sort((a, b) => a.sort.localeCompare(b.sort));
 }
 function travelerReadiness(t, tr, budget) {
-	const docs = tripBlocks(t).docs ? tripDocs(t) : [], globalDocs = t.checks && t.checks.docs || {}, state = t.travelerStates && t.travelerStates[tr.id] || {}, stateDocs = state.docs || {};
+	const docs = !isSlot(tr)&&tripBlocks(t).docs ? tripDocs(t) : [], globalDocs = t.checks && t.checks.docs || {}, state = t.travelerStates && t.travelerStates[tr.id] || {}, stateDocs = state.docs || {};
 	const items = [];
 	for (const doc of docs.filter((d) => d.required !== false)) {
 		const done = stateDocs[doc.id] !== undefined ? !!stateDocs[doc.id] : !!globalDocs[doc.id];
@@ -9082,7 +9191,7 @@ function travelerReadiness(t, tr, budget) {
 		});
 	}
 	const memberId = String(tr.memberId || "");
-	if (memberId) for (const q of (t.askGroup || []).filter((x) => x.status === "open")) items.push({
+	if (memberId) for (const q of visiblePolls(t.askGroup).filter((x) => x.status === "open")) items.push({
 		id: `ask:${q.id}`,
 		label: `Ответить: ${q.title}`,
 		done: !!(q.votes && q.votes[memberId]),
@@ -9094,15 +9203,7 @@ function travelerReadiness(t, tr, budget) {
 		done: !!task.done,
 		kind: "task"
 	});
-	if (budget) for (const g of budget.groups || []) {
-		const bal = Number(g.balances && g.balances[tr.id] || 0);
-		if (bal < -.01) items.push({
-			id: `debt:${g.currency}`,
-			label: `Рассчитаться · ${money(-bal, g.currency)}`,
-			done: false,
-			kind: "money"
-		});
-	}
+
 	const done = items.filter((x) => x.done).length;
 	return {
 		items,
@@ -9195,7 +9296,16 @@ function journeyWarnings(legs) {
 	}
 	return out;
 }
-function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTrip, onFindTickets, goHotels, goDocs, setToast, onReplaceTrip, onUndoable, syncState = "saved", onRetrySync, bottomStr = "0px" }) {
+function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTrip, onFindTickets, goHotels, goDocs, setToast, onReplaceTrip, onUndoable, syncIssue="", syncState = "saved", onRetrySync, bottomStr = "0px" }) {
+  const polls=visiblePolls(t.askGroup);
+  const tickets=ticketSummary(t);
+  const [askBusy,setAskBusy]=useState(false),[askError,setAskError]=useState("");
+  const writes=useRef(new Set()),lastAsk=useRef(null);
+  const guarded=async(key,fn)=>{
+    if(writes.current.has(key))return;
+    writes.current.add(key);
+    try{return await fn()}finally{writes.current.delete(key)}
+  };
 	const p = tripProgress(t), d = daysTo(t.df), act = nextAction(t), bOn = tripBlocks(t), docs = bOn.docs ? tripDocs(t) : [];
 	const isCreator = t._viewer ? !!t._viewer.isCreator : true;
 	const members = t.members && t.members.length ? t.members : [{
@@ -9216,7 +9326,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
     },120);
     return ()=>clearTimeout(timer)
   },[anchor]);
-	const viewerTraveler = budget.me || travelers.find((x) => String(x.memberId || "") === meId) || null;
+	const viewerTraveler = travelers.find(x=>meId&&String(x.memberId)===meId)||(!meId?budget.me||travelers[0]:null);
 	const [mode, setMode] = useState(initialBlk === "group" ? "group" : "trip");
 	const [open, setOpen] = useState(() => ({
 		tickets: initialBlk === "tickets",
@@ -9252,7 +9362,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 	});
 	const [addSec, setAddSec] = useState(null), [addForm, setAddForm] = useState(emptyCost());
 	const [editCost, setEditCost] = useState(null), [travelerName, setTravelerName] = useState("");
-	const [flightOpen, setFlightOpen] = useState(false), [journeyLegs, setJourneyLegs] = useState([{
+	const [flightOpen, setFlightOpen] = useState(()=>initialBlk==="tickets"&&!ticketSummary(t).total), [journeyLegs, setJourneyLegs] = useState([{
 		flightNumber: "",
 		date: t.df || ""
 	}]);
@@ -9749,29 +9859,43 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 		else if (kind === "availability") setAskOptions(["Могу", "Не могу"]);
 		else setAskOptions(["Вариант 1", "Вариант 2"]);
 	};
-	const createAsk = async () => {
-		const opts = askOptions.map((x) => x.trim()).filter(Boolean);
-		if (!askTitle.trim() || opts.length < 2) {
-			setToast("Добавьте вопрос и минимум 2 варианта");
-			return;
-		}
-		const r = await sharedApi("ask-group-create", {
-			tripId: t.id,
-			title: askTitle,
-			description: askDesc,
-			type: askType,
-			options: opts
-		});
-		if (r.ok && r.trip) {
-			replace(r.trip);
-			setAskOpen(false);
-			setAskTitle("");
-			setAskDesc("");
-			setAskKind("yesno");
-			setToast("Вопрос отправлен группе");
-		} else setToast("Не удалось создать Ask Group");
-	};
-	const vote = async (poll, optionId) => {
+  const createAsk=()=>guarded("create",async()=>{
+    const title=askTitle.trim().slice(0,160),description=askDesc.trim().slice(0,500);
+    const options=[...new Set(askOptions.map(x=>x.trim().slice(0,100)).filter(Boolean))].slice(0,6);
+    if(!title||options.length<2){setAskError("Нужны вопрос и два разных варианта ответа");return}
+    const data={tripId:t.id,title,description,type:askType,options};
+    const signature=JSON.stringify(data);
+    const match=q=>String(q.createdBy)===meId&&q.title===title&&q.status==="open"&&q.type===askType&&(q.description||"")===description&&JSON.stringify(q.options.map(o=>o.label))===JSON.stringify(options);
+    if(polls.some(match)){setAskError("Такой вопрос уже открыт в группе");return}
+    if(lastAsk.current?.signature!==signature)lastAsk.current={signature,requestId:crypto.randomUUID()};
+    const {requestId}=lastAsk.current;
+    setAskBusy(true);setAskError("");
+    try{
+      const check=async()=>{
+        const r=await sharedApi("get-trip",{tripId:t.id},7000);
+        return r.ok&&r.trip?.askGroup?.some(match)?r:null;
+      };
+      let result=lastAsk.current.attempted?await check():null;
+      if(!result){
+        lastAsk.current.attempted=true;
+        const write=sharedApi("ask-group-create",{...data,requestId});
+        const confirm=async()=>{
+          for(let n=0;n<3;n++){
+            await new Promise(resolve=>setTimeout(resolve,1400*(n+1)));
+            if(lastAsk.current?.requestId!==requestId||!writes.current.has("create"))return write;
+            const saved=await check();if(saved)return saved;
+          }
+          return write;
+        };
+        result=await Promise.race([write,confirm()]);
+        if(!result?.ok)result=await check();
+      }
+      if(!result?.trip){setAskError("Не удалось подтвердить отправку. Повтор проверит, появился ли вопрос.");return}
+      replace(result.trip);lastAsk.current=null;setAskOpen(false);setAskTitle("");setAskDesc("");setAskKind("yesno");setToast("Вопрос добавлен в группу")
+    }finally{setAskBusy(false)}
+  });
+
+	const vote = async (poll, optionId) => guarded("poll"+poll.id,async()=>{
 		const r = await sharedApi("ask-group-vote", {
 			tripId: t.id,
 			pollId: poll.id,
@@ -9779,8 +9903,8 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 		});
 		if (r.ok && r.trip) replace(r.trip);
 		else setToast("Голос не сохранён");
-	};
-	const resolvePoll = async (poll, optionId) => {
+	});
+	const resolvePoll = async (poll, optionId) => guarded("poll"+poll.id,async()=>{
 		const r = await sharedApi("ask-group-resolve", {
 			tripId: t.id,
 			pollId: poll.id,
@@ -9790,8 +9914,13 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 			replace(r.trip);
 			setToast("Решение зафиксировано");
 		} else setToast("Не удалось зафиксировать решение");
-	};
-	const setTravelerDoc = async (tr, doc, done) => {
+	});
+  const updateTasks=(tr,tasks,item)=>guarded("tasks"+tr.id,async()=>{
+    const r=await sharedApi("traveler-status-update",{tripId:t.id,travelerId:tr.id,tasks,label:item.name,done:item.done});
+    if(!r.ok||!r.trip){setToast("Не удалось сохранить задачу");return false}
+    replace(r.trip);return true
+  });
+	const setTravelerDoc = (tr, doc, done) => guarded("doc"+tr.id+doc.id,async()=>{
 		const r = await sharedApi("traveler-status-update", {
 			tripId: t.id,
 			travelerId: tr.id,
@@ -9801,7 +9930,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 		});
 		if (r.ok && r.trip) replace(r.trip);
 		else setToast("Не удалось сохранить личную готовность");
-	};
+	});
 	const markSettlement = async (s) => {
 		setSettleBusy(true);
 		const settlementId = `pay${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
@@ -9907,8 +10036,8 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 			id,
 			name: initialName,
 			legs: fallbackLegs,
-			done: true,
-			status: "confirmed",
+			done: !!journeyCost.bought,
+			status: journeyCost.bought?"confirmed":"planned",
 			priceAmount: Number(journeyCost.priceAmount) || null,
 			currency: journeyCost.currency || "EUR",
 			pricingMode: journeyCost.pricingMode || "total",
@@ -10346,8 +10475,8 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
       {total>0 && <strong style={{color:done===total?"#72f3cd":"#c1d5ec"}}>{done}/{total}</strong>}
       <span style={{display:"flex",transform:open[k]?"rotate(90deg)":"none"}}><Icon d={I.chevR} size={14} color="#bad6ed"/></span>
     </button>
-    {action && <button aria-label={"Добавить · "+title} onClick={action}>＋</button>}
-    {isCreator && <button aria-label={"Меню · "+title} onClick={()=>setSectionMenu({k,title})}>⋯</button>}
+    {open[k]&&isCreator&&<button aria-label={"Меню · "+title} onClick={()=>setSectionMenu({k,title})}>⋯</button>}
+
   </div>;
 
 	const Empty = ({ children }) => <div style={{
@@ -10656,7 +10785,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 		}}>{[
 			formatSchedule(item),
 			item.location,
-			split.length ? `делится: ${split.join(", ")}` : ""
+      split.length&&itemCost(t,item)?("На "+split.length+" чел. · "+money(itemCost(t,item).total/split.length,itemCost(t,item).currency)+" на человека"):""
 		].filter(Boolean).join(" · ") || "Нажмите, чтобы добавить детали"}</div></div><PriceBadge kind={kind} item={item} /></div>;
 	};
 	const FlightJourneyRow = ({ item }) => {
@@ -10690,15 +10819,16 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 			overflow: "hidden",
 			textOverflow: "ellipsis",
 			whiteSpace: "nowrap"
-		}}>{item.name || legs.map((x) => prettyFlightNumber(x.flightNumber)).filter(Boolean).join(" → ") || "Перелёт"}</div><div style={{
+		}}>{route || item.name || legs.map((x) => prettyFlightNumber(x.flightNumber)).filter(Boolean).join(" → ") || "Перелёт"}</div><div style={{
 			fontSize: 12,
 			color: "#b7cde3",
 			marginTop: 2
 		}}>{[
-			route,
-			legs.length > 1 ? `${legs.length} рейса` : prettyFlightNumber(first.flightNumber) || "",
-			first.date || String(first.departISO || "").slice(0, 10),
-			sl
+      route?prettyFlightNumber(first.flightNumber):"",
+      fmtShort(parseDay(first.date||first.departISO?.slice(0,10))),
+      [first.departTime||first.departISO?.slice(11,16),last.arriveTime||last.arriveISO?.slice(11,16)].filter(Boolean).join(" — "),
+      item.done?"Куплен":"В плане"
+
 		].filter(Boolean).join(" · ")}</div></div><PriceBadge kind="journey" item={item} /><span style={{
 			transform: expanded ? "rotate(90deg)" : "none",
 			transition: "transform .15s",
@@ -10786,7 +10916,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 			cursor: "pointer"
 		}}>Удалить</span></div></div>}</div>;
 	};
-  const timelineGlyph=type=><img width="25" height="25" alt="" style={{objectFit:"contain"}} src={planArt(({flight:"tickets","flight-arrival":"tickets",stay:"lodging","stay-out":"bag",transport:"transport","transport-end":"transport",activity:"activities",prep:"prep","trip-end":"ready"})[type])}/>;
+  const timelineGlyph=type=><img width="25" height="25" alt="" style={{objectFit:"contain"}} src={planArt(({stop:"calendar",flight:"tickets","flight-arrival":"tickets",stay:"lodging","stay-out":"bag",transport:"transport","transport-end":"transport",activity:"activities",prep:"prep","trip-end":"ready"})[type])}/>;
 
 	const dayNo = (date) => {
 		if (!t.df || !date) return null;
@@ -10829,7 +10959,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
   const eventLabel=eventCount+" "+plural(eventCount,"событие","события","событий");
   const cta=underway||finished||complete?"Открыть таймлайн":act.btn||"Открыть";
   const prepOptions=[
-    ["tickets","Билеты",flightCount?checks.tickets?"Готово":"В плане":"Добавить","Добавить рейс"],
+    ["tickets","Билеты",flightCount?tickets.done+"/"+tickets.total:"Добавить","Добавить рейс"],
     ["lodging","Жильё",lodgeTotal?lodgeDone+"/"+lodgeTotal:"Добавить","Добавить жильё"],
     ["docs","Документы",docsUnits.total?docsDone+"/"+docsUnits.total:"Проверить","Проверить документы"],
     ["prep","Сборы",prepItems.length?prepItems.filter(x=>x.done).length+"/"+prepItems.length:"Добавить","Добавить задачу"]
@@ -10843,32 +10973,41 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
     setOpen(x=>({...x,[key]:true}));
     requestAnimationFrame(()=>document.querySelector('[data-plan-section="'+key+'"]')?.scrollIntoView({block:"center",behavior:"smooth"}))
   };
+  const personal=viewerTraveler&&!isSlot(viewerTraveler)?travelerReadiness(t,viewerTraveler,budget):null;
+  const personalAction=key=>{
+    if(key==="money")return setBudgetOpen(true);
+    if(key==="ask")return setMode("group");
+    if(key==="task")return setTravelerOpen(viewerTraveler);
+    const doc=personal?.items.find(x=>x.kind==="doc"&&!x.done);
+    if(doc)return setDocOpen(docs.find(x=>x.id===doc.id.slice(4)));
+    return choosePrep("docs");
+  };
   return <div>
   <div className="jr jr-detail" style={view.style}>
     {!nativeBack && <button className="jr-back" onClick={onBack}>‹ Все поездки</button>}
     <header className="jr-hero">
       <div><h1>{view.title}</h1>{view.detail&&<b>{view.detail}</b>}
-        <p>{view.dates}{(underway||finished||state.draft)&&<><br/>{state.label}</>}</p></div>
+        <p>{view.dates}{routeText(t)&&<><br/>{routeText(t)}</>}{(underway||finished||state.draft)&&<><br/>{state.label}</>}</p></div>
       <img src={view.img} alt=""/>
 
     </header>
     {!underway&&!finished&&!state.draft&&<Departure trip={t} clock={today} onClick={()=>isCreator?setDatesOpen(true):setTimelineOpen(true)}/>}
-    {isCreator&&datesOpen&&<DateRangePicker journey title="Даты поездки" from={t.df} to={t.dt} allowSameDay onClose={()=>setDatesOpen(false)} onApply={(df,dt)=>{
-      creatorUpd(x=>({...x,df,dt}));setDatesOpen(false);
-    }}/> }
+    {isCreator&&datesOpen&&<RouteSettings trip={t} save={creatorUpd} close={()=>setDatesOpen(false)}/>}
+
+
     <div className="jr-people">
-      <button onClick={()=>setPeopleOpen(true)} aria-label="Состав группы"><JourneyFaces people={travelers} members={members}/><span>{travelers.length} чел.</span></button>
+      <button onClick={()=>setPeopleOpen(true)} aria-label="Состав группы"><JourneyFaces people={travelers} members={members}/><span>{travelers.filter(x=>!isSlot(x)).length} из {travelers.length}</span></button>
       {isCreator&&<button aria-label="Пригласить участника" onClick={invite}>＋</button>}
       <button className="jr-settings" aria-label="Настройки поездки" onClick={showSettings}>
         <svg viewBox="0 0 24 24" height="22" width="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></svg>
       </button>
       <button onClick={showSettings}>{publication.active?"Публичная":"Закрытая"}</button>
     </div>
-    <div className="jr-tabs">{[["trip","План"],["group","Группа"]].map(([k,l])=>
-      <button key={k} aria-pressed={mode===k} onClick={()=>setMode(k)}>{l}{k==="group"&&(t.askGroup||[]).some(q=>q.status==="open")?" · "+t.askGroup.filter(q=>q.status==="open").length:""}</button>)}</div>
+    <div className="jr-tabs">{[["trip","Поездка"],["group","Группа"]].map(([k,l])=>
+      <button key={k} aria-pressed={mode===k} onClick={()=>setMode(k)}>{l}{k==="group"&&polls.some(q=>q.status==="open")?" · "+polls.filter(q=>q.status==="open").length:""}</button>)}</div>
     {mode==="trip"?<>
       {underway?<DayPlan clock={today} glyph={timelineGlyph} open={e=>{setAnchor(e?.id);setTimelineOpen(true)}} reminder={!complete&&act.block&&act.title} run={runNextAction}/>:
-      !finished&&!complete&&!state.draft?<PlanFocus key={t.id} options={prepOptions} act={act} pct={p.pct} run={runNextAction} choose={choosePrep}/>:
+      !finished&&!state.draft&&(!complete||personal?.items.some(x=>!x.done))?<FocusSwitch key={t.id} personal={personal} common={p} options={prepOptions} act={act} run={complete?()=>setTimelineOpen(true):runNextAction} choose={choosePrep} personalAction={personalAction} expenses={viewerDebtCount?viewerDebtCount+" к оплате":"Нет долгов"}/>:
       (      <section className="jr-focus">
         {!underway&&!finished&&!state.draft&&<JourneyProgress pct={p.pct}/>}
         <div><div><small>{underway?state.moment:finished?state.phase.label:complete?"Подготовка завершена":"Следующий шаг"}</small>
@@ -10885,9 +11024,10 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
         <button onClick={()=>setTimelineOpen(true)}><img alt="" src={journeyArt("calendar")}/><b>Таймлайн</b><small>{eventLabel}</small></button>
       </div>
       <div className="jr-plan">
-        <div className="jr-title"><h2>План поездки</h2><button onClick={onRetrySync} style={{color:["blocked","error"].includes(syncState)?"#ffb8be":"#b6cee3"}}>{syncState === "blocked" ? "Не сохранено · повторить" : syncState === "local" ? "Локальный черновик" : syncState === "error" ? "Нет связи · повторяем" : syncState === "syncing" ? "Синхронизация…" : "Сохранено"}</button></div>
+        <div className="jr-title"><h2>Общий план</h2><button onClick={onRetrySync} style={{color:["blocked","error"].includes(syncState)?"#ffb8be":"#b6cee3"}}>{syncState === "blocked" ? "Не сохранено · повторить" : syncState === "local" ? "Локальный черновик" : syncState === "error" ? "Нет связи · повторяем" : syncState === "syncing" ? "Синхронизация…" : "Сохранено"}</button></div>
+        {syncState==="blocked"&&<p role="alert" className="tw-sync">{syncIssue||"Сервер не подтвердил изменения"}. Изменения ожидают отправки на этом устройстве.</p>}
 
-        {sectionVisible("tickets") && <><SectionHead k="tickets" title="Билеты" sub={flightCount ? `${flightCount} ${plural(flightCount, "рейс", "рейса", "рейсов")}` : "Добавьте билеты, когда они понадобятся"} done={checks.tickets ? 1 : 0} total={flightCount ? 1 : 0} action={() => setFlightOpen(true)} />{open.tickets && <div className="jr-expanded">{t.route && <div className="jr-boarding" style={{
+        {sectionVisible("tickets") && <><SectionHead k="tickets" title="Билеты" sub={flightCount ? `${flightCount} ${plural(flightCount, "рейс", "рейса", "рейсов")}` : "Добавьте билеты, когда они понадобятся"} done={tickets.done} total={tickets.total} action={() => setFlightOpen(true)} />{open.tickets && <div className="jr-expanded">{t.route && <div className="jr-boarding" style={{
 		background: "#123655",
 		borderRadius: 11,
 		padding: 9,
@@ -10900,7 +11040,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
     {routeSegs.map((leg,i)=><div className="jr-leg" key={i}>
        <b>{[leg.fromCode,leg.toCode].filter(Boolean).join(" → ")}</b>
        <small>{[prettyFlightNumber(leg.flightNumber),fmtShort(parseDay(leg.departISO?.slice(0,10)||leg.date)),leg.departTime||leg.departHM||leg.departISO?.slice(11,16)].filter(Boolean).join(" · ")}</small>
-    </div>)}<div style={{
+    </div>)}<button className="tw-buy" aria-pressed={tickets.routeDone} onClick={()=>upd(x=>({...x,checks:{...x.checks,routeBought:!tickets.routeDone,tickets:!tickets.routeDone}}))}>{tickets.routeDone?"✓ Билеты куплены":"Отметить купленными"}</button><div style={{
 		display: "flex",
 		gap: 10,
 		marginTop: 6
@@ -10918,7 +11058,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 			route: null,
 			checks: {
 				...x.checks || {},
-				tickets: false
+				routeBought: false, tickets: false
 			}
 		}))
 	})} style={{
@@ -10926,50 +11066,12 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 		color: "#ff7ba9",
 		fontWeight: 800,
 		cursor: "pointer"
-	}}>Удалить</span></div></div>}{manualJourneys.map((j) => <FlightJourneyRow key={j.id} item={j} />)}{legacyFlights.length > 0 && legacyFlights.map((j, i) => <PlanRow key={j.id || i} kind="manualFlights" item={j} />)}{!flightCount && <Empty>Билетов пока нет. Добавьте рейс или найдите маршрут.</Empty>}<div style={{
-		display: "flex",
-		gap: 10,
-		flexWrap: "wrap",
-		marginTop: 6
-	}}><span onClick={() => setFlightOpen(true)} style={{
-		fontSize: 12,
-		color: "#96dcff",
-		fontWeight: 800,
-		cursor: "pointer"
-	}}>＋ Добавить рейс</span><span onClick={() => onFindTickets(t)} style={{
-		fontSize: 12,
-		color: "#96dcff",
-		fontWeight: 800,
-		cursor: "pointer"
-	}}>Найти билеты</span><span onClick={() => upd((x) => ({
-		...x,
-		checks: {
-			...x.checks || {},
-			tickets: !checks.tickets
-		}
-	}))} style={{
-		fontSize: 12,
-		color: checks.tickets ? T.green : "#b7cde3",
-		fontWeight: 800,
-		cursor: "pointer"
-	}}>{checks.tickets ? "✓ Куплены" : "Отметить купленными"}</span></div></div>}</>}
-        {sectionVisible("lodging") && <><SectionHead k="lodging" title="Жильё" sub={stays.length ? `${lodgeDone} из ${stays.length} подтверждено` : "Добавьте бронь жилья"} done={lodgeDone} total={stays.length} action={() => startAdd("stays")} />{open.lodging && <div className="jr-expanded">{stays.length ? stays.map((x) => <PlanRow key={x.id} kind="stays" item={x} />) : isCreator ? <Empty>Жильё ещё не добавлено.</Empty> : null}<div style={{
-		display: "flex",
-		gap: 10,
-		marginTop: 5
-	}}><span onClick={() => startAdd("stays")} style={{
-		fontSize: 12,
-		color: "#96dcff",
-		fontWeight: 800,
-		cursor: "pointer"
-	}}>＋ Добавить бронь</span><span onClick={goHotels} style={{
-		fontSize: 12,
-		color: "#96dcff",
-		fontWeight: 800,
-		cursor: "pointer"
-	}}>Сравнить сервисы</span></div></div>}</>}
-        {sectionVisible("transport") && <><SectionHead k="transport" title="Транспорт" sub={(t.transport || []).length ? `${(t.transport || []).filter((x) => x.done).length} из ${(t.transport || []).length} подтверждено` : "Авто, поезд, паром или трансфер"} done={(t.transport || []).filter((x) => x.done).length} total={(t.transport || []).length} action={() => startAdd("transport")} />{open.transport && <div className="jr-expanded">{(t.transport || []).length ? (t.transport || []).map((x) => <PlanRow key={x.id} kind="transport" item={x} />) : <Empty>Транспорт пока не добавлен.</Empty>}</div>}</>}
-        {sectionVisible("activities") && <><SectionHead k="activities" title="Активности" sub={(t.activities || []).length ? `${(t.activities || []).filter((x) => x.done).length} из ${(t.activities || []).length} подтверждено` : "Рестораны, места и активности"} done={(t.activities || []).filter((x) => x.done).length} total={(t.activities || []).length} action={() => startAdd("activities")} />{open.activities && <div className="jr-expanded">{(t.activities || []).length ? (t.activities || []).map((x) => <PlanRow key={x.id} kind="activities" item={x} />) : <Empty>Активностей пока нет.</Empty>}</div>}</>}
+	}}>Удалить</span></div></div>}{manualJourneys.map((j) => <FlightJourneyRow key={j.id} item={j} />)}{legacyFlights.length > 0 && legacyFlights.map((j, i) => <PlanRow key={j.id || i} kind="manualFlights" item={j} />)}{!flightCount && <Empty>Билетов пока нет. Добавьте рейс или найдите маршрут.</Empty>}<div className="tw-row-actions"><button onClick={()=>setFlightOpen(true)}>＋ Добавить рейс</button><button onClick={()=>onFindTickets(t)}>Найти билеты</button></div></div>}</>}
+
+        {sectionVisible("lodging") && <><SectionHead k="lodging" title="Жильё" sub={stays.length ? `${lodgeDone} из ${stays.length} подтверждено` : "Добавьте бронь жилья"} done={lodgeDone} total={stays.length} action={() => startAdd("stays")} />{open.lodging && <div className="jr-expanded">{stays.length ? stays.map((x) => <PlanRow key={x.id} kind="stays" item={x} />) : isCreator ? <Empty>Жильё ещё не добавлено.</Empty> : null}<div className="tw-row-actions"><button onClick={()=>startAdd("stays")}>＋ Добавить бронь</button><button onClick={goHotels}>Сравнить цены</button></div></div>}</>}
+
+        {sectionVisible("transport") && <><SectionHead k="transport" title="Транспорт" sub={(t.transport || []).length ? `${(t.transport || []).filter((x) => x.done).length} из ${(t.transport || []).length} подтверждено` : "Авто, поезд, паром или трансфер"} done={(t.transport || []).filter((x) => x.done).length} total={(t.transport || []).length} action={() => startAdd("transport")} />{open.transport && <div className="jr-expanded">{(t.transport || []).length ? (t.transport || []).map((x) => <PlanRow key={x.id} kind="transport" item={x} />) : <Empty>Транспорт пока не добавлен.</Empty>}<button className="tw-add" onClick={()=>startAdd("transport")}>＋ Добавить транспорт</button></div>}</>}
+        {sectionVisible("activities") && <><SectionHead k="activities" title="Активности" sub={(t.activities || []).length ? `${(t.activities || []).filter((x) => x.done).length} из ${(t.activities || []).length} подтверждено` : "Рестораны, места и активности"} done={(t.activities || []).filter((x) => x.done).length} total={(t.activities || []).length} action={() => startAdd("activities")} />{open.activities && <div className="jr-expanded">{(t.activities || []).length ? (t.activities || []).map((x) => <PlanRow key={x.id} kind="activities" item={x} />) : <Empty>Активностей пока нет.</Empty>}<button className="tw-add" onClick={()=>startAdd("activities")}>＋ Добавить событие</button></div>}</>}
         {sectionVisible("docs") && <><SectionHead k="docs" title="Документы" sub={docsUnits.total ? `${docsDone} из ${docsUnits.total} личных документов готово` : "Для этой поездки обязательных документов нет"} done={docsDone} total={docsUnits.total} />{open.docs && (() => {
 		const ts = t.travelerStates && viewerTraveler && t.travelerStates[viewerTraveler.id], stateFor = (doc) => ts && ts.docs && ts.docs[doc.id] !== undefined ? !!ts.docs[doc.id] : !!docChecks[doc.id], sorted = [...docs].sort((a, b) => Number(stateFor(a)) - Number(stateFor(b))), shown = docsExpanded ? sorted : sorted.slice(0, Math.min(5, sorted.length)), left = sorted.length - shown.length;
 		return <div className="jr-expanded">{shown.map((doc) => {
@@ -10984,7 +11086,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 				color: T.text,
 				flex: 1,
 				cursor: "pointer"
-			}}>{doc.name}</span><TimeBadge st={docStatus(doc, t.df)} /></div>;
+			}}>{doc.name}</span><TimeBadge st={docStatus(doc,doc.entry||t.df)} /></div>;
 		})}{left > 0 && <div onClick={() => setDocsExpanded(true)} style={{
 			fontSize: 12,
 			color: "#96dcff",
@@ -11008,12 +11110,21 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 		fontSize: 12,
 		color: T.text,
 		flex: 1
-	}} onClick={it.item?()=>openCost("custom",it.item):undefined}>{it.name}</span>{it.item && <PriceBadge kind="custom" item={it.item} />}</div>) : <Empty>Сборов пока нет.</Empty>}</div>}</>}
+	}} onClick={it.item?()=>openCost("custom",it.item):undefined}>{it.name}</span>{it.item && <PriceBadge kind="custom" item={it.item} />}</div>) : <Empty>Сборов пока нет.</Empty>}<button className="tw-add" onClick={()=>startAdd("custom")}>＋ Добавить задачу</button></div>}</>}
         <button className="jr-add" onClick={()=>setAddPlanOpen(true)}>＋ Добавить в путешествие</button>
         <button className="jr-import" onClick={()=>setImportOpen(true)}>Импортировать бронь</button>
       </div>
     </>:<>
 
+      <div className="tw-team">
+        <header><h2>Участники</h2><button onClick={()=>setPeopleOpen(true)}>Состав ›</button></header>
+        {travelers.filter(x=>!isSlot(x)).map(tr=>{
+          const r=travelerReadiness(t,tr,budget);
+          return <button key={tr.id} onClick={()=>setTravelerOpen(tr)}><JourneyFaces people={[tr]} members={members}/><b>{tr.name}</b><span>{r.total?r.done+" из "+r.total+" · "+r.pct+"%":"Нет задач"} ›</span></button>
+        })}
+        {isCreator&&<button onClick={invite}>＋ Пригласить участника</button>}
+        <button onClick={openActivity}>История изменений ›</button>
+      </div>
       <div className="jr-polls">
 
       <div style={{
@@ -11029,7 +11140,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 		fontSize: 12,
 		color: "#b7cde3",
 		marginTop: 2
-	}}>Участники получат вопрос в боте.</div></div><div onClick={() => setAskOpen(true)} className="press" style={{
+	}}>Вопрос увидят все участники поездки.</div></div><div onClick={() => setAskOpen(true)} className="press" style={{
 		borderRadius: 999,
 		background: "#8fdcff" + "22",
 		border: `1px solid ${"#8fdcff"}55`,
@@ -11039,7 +11150,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 		fontWeight: 800,
 		cursor: "pointer"
 	}}>＋ Спросить</div></div>
-      {(t.askGroup || []).length ? (t.askGroup || []).map((q) => {
+      {polls.length ? polls.map((q) => {
 		const counts = Object.fromEntries((q.options || []).map((o) => [o.id, 0]));
 		Object.values(q.votes || {}).forEach((v) => {
 			if (counts[v] != null) counts[v]++;
@@ -11260,7 +11371,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 			width: r.pct + "%",
 			height: "100%",
 			background: GRAD.cta
-		}} /></div>{r.items.length ? r.items.map((it) => <div key={it.id} style={{
+		}} /></div>{r.items.length ? r.items.filter(it=>it.kind!=="task"||!(own||isCreator)).map((it) => <div key={it.id} style={{
 			display: "flex",
 			alignItems: "center",
 			gap: 8,
@@ -11285,7 +11396,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 				color: "#96dcff",
 				cursor: "pointer"
 			}}>{it.done ? "снять" : "готово"}</span> : null;
-		})()}</div>) : <Empty>Для этого участника сейчас нет незакрытых личных пунктов.</Empty>}</Overlay>;
+		})()}</div>) : <Empty>Для этого участника сейчас нет незакрытых личных пунктов.</Empty>}{(own||isCreator)&&!isSlot(tr)&&<PersonalTasks trip={t} tr={tr} update={updateTasks}/>}</Overlay>;
 	})()}
 
     {budgetOpen && <Overlay journey full onClose={() => setBudgetOpen(false)}><SheetHead art="budget" title="Бюджет поездки" onClose={() => setBudgetOpen(false)} /><div style={{
@@ -11582,184 +11693,44 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 		minute: "2-digit"
 	}) : ""}</div></div></div>) : <Empty>Изменений пока нет.</Empty>}</Overlay>}
 
-    {settingsOpen && <Overlay journey full onClose={() => setSettingsOpen(false)}><SheetHead art="prep" title="Настройки поездки" onClose={() => setSettingsOpen(false)} />
-
-      {isCreator && <div style={{ marginBottom: 12 }}><DateRangeField journey title="Даты поездки" from={t.df || ""} to={t.dt || ""} allowSameDay onChange={(df, dt) => {
-		if (df && dt && dt >= df) creatorUpd((x) => ({
-			...x,
-			df,
-			dt
-		}));
-	}} /></div>}
-        {isCreator && <label style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 10,
-		fontSize: 12,
-		color: T.sub,
-		margin: "4px 0 12px"
-	}}>Статус поездки<select aria-label="Статус поездки" value={t.status || "preparing"} onChange={(e) => {
-		const status = e.target.value;
-		creatorUpd((x) => ({
-			...x,
-			status
-		}));
-	}} style={{
-		flex: 1,
-		background: "#123655",
-		border: `1px solid ${T.line}`,
-		borderRadius: 10,
-		color: T.text,
-		padding: 9,
-		fontSize: 14
-	}}>{[
-		["preparing", "Подготовка"],
-		["waiting", "Ожидание"],
-		["completed", "Завершена"],
-		["cancelled", "Отменена"]
-	].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>}
-        {isCreator && (!sectionHasContent("tickets") || !sectionHasContent("lodging")) && <div style={{
-		fontSize: 12,
-		color: T.sub,
-		marginBottom: 12
-	}}>
-          <div style={{
-		fontSize: 12,
-		color: "#b7cde3",
-		marginBottom: 7
-	}}>Уберите из расчёта готовности то, что не требуется в этой поездке.</div>
-          {[["tickets", "Билеты не нужны"], ["lodging", "Жильё не нужно"]].filter(([key]) => !sectionHasContent(key)).map(([key, label]) => <label key={key} style={{
-		display: "flex",
-		gap: 8,
-		alignItems: "center",
-		padding: "7px 0"
-	}}><input type="checkbox" checked={!bOn[key]} onChange={(e) => {
-		const needed = !e.target.checked;
-		creatorUpd((x) => ({
-			...x,
-			blocksOn: {
-				...tripBlocks(x),
-				[key]: needed
-			},
-			...key === "lodging" ? { lodgingOff: !needed } : {}
-		}));
-	}} />{label}</label>)}
-        </div>}
-<button onClick={openActivity}>История изменений</button>{isCreator ? <><div style={{
-		fontSize: 12,
-		color: "#b7cde3",
-		marginBottom: 6
-	}}>Название</div><input value={renameValue} onChange={(e) => setRenameValue(e.target.value)} onKeyDown={(e) => e.key === "Enter" && saveTitle()} style={{
-		width: "100%",
-		background: "#0a2947",
-		border: `1px solid ${T.line}`,
-		borderRadius: 12,
-		padding: "11px 12px",
-		color: T.text,
-		outline: "none",
-		marginBottom: 10
-	}} /><div onClick={saveTitle} className="press" style={{
-		textAlign: "center",
-		background: "#123655",
-		border: `1px solid ${T.line}`,
-		borderRadius: 12,
-		padding: 11,
-		color: T.text,
-		fontSize: 12.5,
-		fontWeight: 800,
-		cursor: "pointer",
-		marginBottom: 9
-	}}>Сохранить название</div><div onClick={() => creatorUpd((x) => ({
-		...x,
-		notify: x.notify === false ? true : false
-	}))} className="press" style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 10,
-		background: "#0a2947",
-		border: `1px solid ${T.line}`,
-		borderRadius: 12,
-		padding: 11,
-		cursor: "pointer",
-		marginBottom: 9
-	}}><div style={{ flex: 1 }}><div style={{
-		fontSize: 12.5,
-		fontWeight: 800,
-		color: T.text
-	}}>Уведомления через бота</div><div style={{
-		fontSize: 12,
-		color: "#b7cde3",
-		marginTop: 2
-	}}>Сразу — Ask Group и критичное; обычные изменения — тихим дайджестом.</div></div><span style={{ color: t.notify !== false ? T.green : "#b7cde3" }}>{t.notify !== false ? "Вкл" : "Выкл"}</span></div><div onClick={() => {
-		setSettingsOpen(false);
-		setImportOpen(true);
-	}} className="press" style={{
-		textAlign: "center",
-		background: "#0a2947",
-		border: `1px solid ${T.line}`,
-		borderRadius: 12,
-		padding: 11,
-		color: "#96dcff",
-		fontSize: 12.5,
-		fontWeight: 800,
-		cursor: "pointer",
-		marginBottom: 9
-	}}>Импортировать бронь</div><div onClick={openPublish} className="press" style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 9,
-		background: publication.active ? T.green + "12" : "#0a2947",
-		border: `1px solid ${publication.active ? T.green + "55" : T.line}`,
-		borderRadius: 12,
-		padding: 11,
-		cursor: "pointer",
-		marginBottom: 9
-	}}><div style={{ fontSize: 17 }}>🌍</div><div style={{
-		flex: 1,
-		textAlign: "left"
-	}}><div style={{
-		fontSize: 12.5,
-		fontWeight: 800,
-		color: publication.active ? T.green : T.text
-	}}>{publication.active ? "Публичная поездка" : "Опубликовать поездку"}</div><div style={{
-		fontSize: 12,
-		color: "#b7cde3",
-		marginTop: 2
-	}}>{publication.active ? `${Math.max(0, (publication.capacity || travelers.length) - travelers.length)} свободных мест · изменить условия` : "Найти попутчиков через витрину TripWise"}</div></div><Icon d={I.chevR} size={14} color={"#b7cde3"} /></div>{members.filter((m) => String(m.id) !== meId).length > 0 && <div style={{
-		background: "#0a2947",
-		border: `1px solid ${T.line}`,
-		borderRadius: 12,
-		padding: 10,
-		marginBottom: 9
-	}}><div style={{
-		fontSize: 12,
-		fontWeight: 800,
-		color: T.text,
-		marginBottom: 6
-	}}>Передать управление</div><div style={{
-		display: "flex",
-		gap: 6
-	}}><select value={transferTo} onChange={(e) => setTransferTo(e.target.value)} style={{
-		flex: 1,
-		background: "#123655",
-		border: `1px solid ${T.line}`,
-		borderRadius: 9,
-		padding: 8,
-		color: T.text
-	}}><option value="">Выберите участника</option>{members.filter((m) => String(m.id) !== meId).map((m) => <option key={m.id} value={m.id}>{m.displayName || "Участник"}</option>)}</select><div onClick={() => transferTo && !transferBusy && setConfirmDanger({
-		title: "Передать управление поездкой?",
-		text: "Новый создатель сможет управлять участниками, структурой поездки и удалением. Вы останетесь обычным участником.",
-		label: "Передать",
-		action: transferOwnership
-	})} className="press" style={{
-		padding: "8px 10px",
-		borderRadius: 9,
-		background: transferTo ? "#96dcff" + "22" : "#123655",
-		color: transferTo ? "#96dcff" : "#b7cde3",
-		fontSize: 12,
-		fontWeight: 800,
-		cursor: transferTo ? "pointer" : "default"
-	}}>{transferBusy ? "…" : "Передать"}</div></div></div>}<div onClick={() => {
+    {settingsOpen&&<Overlay journey full onClose={()=>setSettingsOpen(false)}>
+      <SheetHead art="prep" title="Настройки поездки" onClose={()=>setSettingsOpen(false)}/>
+      <div className="tw-settings">
+        {isCreator&&<>
+          <h3>Основное</h3>
+          <section>
+          <details><summary>Название <span>{t.title} ›</span></summary>
+            <div><input aria-label="Название" maxLength={80} value={renameValue} onChange={e=>setRenameValue(e.target.value)} onKeyDown={e=>e.key==="Enter"&&saveTitle()}/><button onClick={saveTitle}>Готово</button></div>
+          </details>
+          <button onClick={()=>setDatesOpen(true)}>Маршрут и даты <span>{routeText(t)||view.title}<br/>{view.dates} ›</span></button>
+          <details><summary>Статус <span>{state.phase.label} ›</span></summary>
+            {[["preparing","Подготовка"],["waiting","Ожидание"],["completed","Завершена"],["cancelled","Отменена"]].map(([key,name])=>
+              <button key={key} onClick={e=>{e.currentTarget.closest("details").open=false;creatorUpd(x=>({...x,status:key}))}}>{name}{(t.status||"preparing")===key?" ✓":""}</button>)}
+          </details></section>
+        </>}
+        <h3>Управление поездкой</h3>
+        <section>
+          <button onClick={()=>{setSettingsOpen(false);setPeopleOpen(true)}}>Участники <span>{travelers.filter(x=>!isSlot(x)).length} из {travelers.length} ›</span></button>
+          {isCreator&&<>
+            <button onClick={openPublish}>Доступ <span>{publication.active?"Публичная":"Закрытая"} ›</span></button>
+            <details><summary>Разделы плана <span>Изменить ›</span></summary>
+              <p>Заполненные разделы можно удалить через меню раздела в общем плане.</p>
+              {[["tickets","Билеты"],["lodging","Жильё"],["transport","Транспорт"],["activities","Активности"],["docs","Документы"],["prep","Сборы"]].map(([k,label])=>
+                <div key={k}>{label}{sectionHasContent(k)&&k!=="docs"?<span>В плане</span>:<MiniSwitch label={label} on={!!bOn[k]} onChange={()=>creatorUpd(x=>({...x,blocksOn:{...tripBlocks(x),[k]:!bOn[k]},lodgingOff:k==="lodging"?!!bOn[k]:x.lodgingOff}))}/>}</div>)}
+            </details>
+            {members.length>1&&<details><summary>Передать управление <span>›</span></summary>
+              {members.filter(m=>String(m.id)!==meId).map(m=><button key={m.id} onClick={()=>setTransferTo(String(m.id))}>{m.displayName}{transferTo===String(m.id)?" ✓":""}</button>)}
+              <button disabled={!transferTo||transferBusy} onClick={transferOwnership}>Подтвердить передачу</button>
+            </details>}
+          </>}
+        </section>
+        <h3>Дополнительно</h3>
+        <section>
+          {isCreator&&<div>Уведомления группы<MiniSwitch label="Уведомления группы" on={t.notify!==false} onChange={()=>creatorUpd(x=>({...x,notify:t.notify===false}))}/></div>}
+          <button onClick={()=>{setSettingsOpen(false);setImportOpen(true)}}>Импортировать бронь <span>›</span></button>
+          <button onClick={()=>{setSettingsOpen(false);openActivity()}}>История изменений <span>›</span></button>
+        </section>
+        <button className="tw-danger" onClick={()=>{if(isCreator){
 		setSettingsOpen(false);
 		setConfirmDanger({
 			title: "Удалить поездку?",
@@ -11767,22 +11738,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 			label: "Удалить поездку",
 			action: () => onDelete(t.id)
 		});
-	}} className="press" style={{
-		textAlign: "center",
-		background: "#ff6db015",
-		border: "1px solid #ff6db044",
-		borderRadius: 12,
-		padding: 11,
-		color: "#ff6db0",
-		fontSize: 12.5,
-		fontWeight: 800,
-		cursor: "pointer"
-	}}>Удалить поездку</div></> : <><div style={{
-		fontSize: 12,
-		color: T.sub,
-		lineHeight: 1.45,
-		marginBottom: 12
-	}}>Все участники могут добавлять и редактировать пункты общего плана, расходы и Ask Group. Управление людьми и структурой поездки остаётся у создателя.</div><div onClick={() => {
+        }else{
 		setSettingsOpen(false);
 		setConfirmDanger({
 			title: "Выйти из поездки?",
@@ -11790,17 +11746,8 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 			label: "Выйти",
 			action: leaveTrip
 		});
-	}} className="press" style={{
-		textAlign: "center",
-		background: "#ff6db015",
-		border: "1px solid #ff6db044",
-		borderRadius: 12,
-		padding: 11,
-		color: "#ff6db0",
-		fontSize: 12.5,
-		fontWeight: 800,
-		cursor: "pointer"
-	}}>Выйти из поездки</div></>}</Overlay>}
+        }}}>{isCreator?"Удалить поездку":"Выйти из поездки"}</button>
+      </div></Overlay>}
 
     {publishOpen && <Overlay journey full onClose={() => setPublishOpen(false)}><SheetHead art="prep" title={publication.active ? "Публичная поездка" : "Опубликовать поездку"} onClose={() => setPublishOpen(false)} /><div style={{
 		fontSize: 12,
@@ -12032,7 +11979,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
       </div>:<div className="jr-invite">{inviteError||"Создаём ссылку…"}{inviteError&&<button onClick={invite}>Повторить</button>}</div>}
     </Overlay>}
 
-    {askOpen && <Overlay journey onClose={() => setAskOpen(false)}><SheetHead art="friends" title="Вопрос группе" onClose={() => setAskOpen(false)} /><div style={{
+    {askOpen && <Overlay journey onClose={() => !askBusy&&setAskOpen(false)}><SheetHead art="friends" title="Вопрос группе" onClose={() => !askBusy&&setAskOpen(false)} /><fieldset disabled={askBusy} className="tw-fields"><div style={{
 		display: "flex",
 		gap: 6,
 		overflowX: "auto",
@@ -12096,16 +12043,9 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 		fontWeight: 800,
 		cursor: "pointer",
 		margin: "4px 0 13px"
-	}}>＋ Добавить вариант</div>}<div onClick={createAsk} className="press" style={{
-		textAlign: "center",
-		background: "#f5eddc",
-		borderRadius: 13,
-		padding: 12,
-		color: "#06203b",
-		fontSize: 13,
-		fontWeight: 800,
-		cursor: "pointer"
-	}}>Спросить группу</div></Overlay>}
+	}}>＋ Добавить вариант</div>}
+      </fieldset>{askError&&<p role="alert">{askError}</p>}
+      <button className="jr-primary" disabled={askBusy} onClick={createAsk}>{askBusy?"Отправляем…":"Спросить группу"}</button></Overlay>}
 
     {addPlanOpen && <Overlay journey onClose={() => setAddPlanOpen(false)}><SheetHead art="prep" title="Добавить в путешествие" onClose={() => setAddPlanOpen(false)} /><div style={{
 		fontSize: 12,
@@ -12265,7 +12205,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 		fontWeight: 800,
 		cursor: "pointer",
 		margin: "4px 0 10px"
-	}}>＋ Добавить пересадку</div>{CostFields({
+	}}>＋ Добавить пересадку</div><label style={{display:"flex",alignItems:"center",gap:10,minHeight:44}}><input type="checkbox" checked={!!journeyCost.bought} onChange={e=>setJourneyCost({...journeyCost,bought:e.target.checked})}/>Билеты уже куплены</label>{CostFields({
 		form: journeyCost,
 		setForm: setJourneyCost
 	})}<div onClick={addFlightJourney} className="press" style={{
@@ -12365,7 +12305,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 	}}>PDF и скриншоты пока не распознаются без OCR: из них можно скопировать текст и вставить сюда.</div></Overlay>}
 
     {docOpen && (() => {
-		const info = docInfoFor(docOpen), links = (info.links || []).filter((l) => l.url), supported = !!(docConfig(docOpen.id, docOpen.name, docOpen.country) || REQUEST_DOCS[docOpen.id]);
+		const info = docInfoFor(docOpen), links = (info.links || []).filter((l) => l.url), supported = !!(docConfig((docOpen.sourceId||docOpen.id), docOpen.name, docOpen.country) || REQUEST_DOCS[(docOpen.sourceId||docOpen.id)]);
 		const myState = viewerTraveler && t.travelerStates && t.travelerStates[viewerTraveler.id] && t.travelerStates[viewerTraveler.id].docs;
 		const myDone = viewerTraveler ? myState && myState[docOpen.id] !== undefined ? !!myState[docOpen.id] : !!docChecks[docOpen.id] : false;
 		return <Overlay journey onClose={() => setDocOpen(null)}><SheetHead art="docs" title={docOpen.name} onClose={() => setDocOpen(null)} /><div style={{
@@ -12373,7 +12313,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 			gap: 6,
 			flexWrap: "wrap",
 			marginBottom: 10
-		}}><Badge label={DOC_TYPE_LABEL[info.type] || "документ"} color={T.cyan} /><Badge label={docOpen.country || t.country} color={"#b7cde3"} /><TimeBadge st={docStatus(docOpen, t.df)} /></div>{info.desc && <div style={{
+		}}><Badge label={DOC_TYPE_LABEL[info.type] || "документ"} color={T.cyan} /><Badge label={docOpen.country || t.country} color={"#b7cde3"} /><TimeBadge st={docStatus(docOpen,docOpen.entry||t.df)} /></div>{info.desc && <div style={{
 			fontSize: 13,
 			color: T.text,
 			lineHeight: 1.45,
@@ -12402,7 +12342,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 			color: T.sub
 		}}>{rq}</span></div>)}</>}<div onClick={() => {
 			if (supported) {
-				setDocWizard(docOpen);
+				setDocWizard({...docOpen,id:docOpen.sourceId||docOpen.id});
 				setDocOpen(null);
 			} else setToast("Мастер для этого документа появится позже");
 		}} className="press" style={{
@@ -12528,7 +12468,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
   </div>;
 }
 function MiniSwitch({ on, onChange, label }) {
-	return <button type="button" role="switch" aria-label={label} aria-checked={on} onClick={onChange} style={{
+	return <button className="tw-toggle" type="button" role="switch" aria-label={label} aria-checked={on} onClick={onChange} style={{
 		width: 42,
 		height: 24,
 		padding: 2,
@@ -12552,54 +12492,23 @@ function MiniSwitch({ on, onChange, label }) {
 function NewTripSheet({ onClose, onCreate, profile = {} }) {
   const [customTitle,setCustomTitle]=useState("");
 	const [q, setQ] = useState(""), [dest, setDest] = useState(null), [df, setDf] = useState(""), [dt, setDt] = useState(""), [adults, setAdults] = useState(1), [kidsAges, setKidsAges] = useState([]);
-	const [blocks, setBlocks] = useState({
-		tickets: true,
-		lodging: true,
-		transport: true,
-		activities: true,
-		docs: true,
-		prep: true
-	});
-	const blockOptions = [
-		[
-			"tickets",
-			"Билеты",
-			"найти и подтвердить маршрут"
-		],
-		[
-			"lodging",
-			"Жильё",
-			"отель и ночёвки"
-		],
-		[
-			"transport",
-			"Транспорт",
-			"трансферы, поезд, авто"
-		],
-		[
-			"activities",
-			"Активности",
-			"места и планы на месте"
-		],
-		[
-			"docs",
-			"Документы",
-			"визы и требования въезда"
-		],
-		[
-			"prep",
-			"Сборы",
-			"чек-лист перед поездкой"
-		]
-	];
+  const blocks=tripBlocks({});
+  const [points,setPoints]=useState([]);
+  const rows=points.map(x=>x.kind==="main"?{...x,city:dest?.city||"",country:dest?.country||""}:x);
+  const changePoints=items=>{
+    const main=items.find(x=>x.kind==="main");
+    if(main&&dest&&(dest.city!==main.city||dest.country!==main.country))setDest({...dest,city:main.city,country:main.country,code:AIRPORTS.find(a=>a.city===main.city&&a.country===main.country)?.code||""});
+    setPoints(items);
+  };
+
 	const qq = q.trim(), airportMatches = qq.length >= 2 && !dest ? AIRPORTS.filter((a) => a.city.toLowerCase().startsWith(qq.toLowerCase())).slice(0, 5) : [], knownCityMatches = qq.length >= 2 && !dest ? DEST_BASE.flatMap((d) => (d.cities || []).map((c) => ({
 		city: c.city,
 		country: d.country,
 		flag: "📍",
 		code: ""
-	}))).filter((a) => a.city.toLowerCase().startsWith(qq.toLowerCase()) && !airportMatches.some((x) => x.city === a.city && x.country === a.country)).slice(0, 4) : [], countries=qq.length>=2&&!dest?[...new Set(DEST_BASE.map(x=>x.country).filter(c=>c&&c.toLowerCase().startsWith(qq.toLowerCase())))].slice(0,4).map(country=>({country,city:country,code:"",flag:"🌍"})):[], list=[...countries,...airportMatches,...knownCityMatches], canFreeform = qq.length >= 2 && !dest && !list.some((a) => a.city.toLowerCase() === qq.toLowerCase()), ok = dest && (!dest.free||dest.country.trim()) && ((!df&&!dt)||(df&&dt&&dt>=df));
-	const allBlocks = blockOptions.every(([key]) => blocks[key]);
-	const setAllBlocks = (value) => setBlocks(Object.fromEntries(blockOptions.map(([key]) => [key, value])));
+	}))).filter((a) => a.city.toLowerCase().startsWith(qq.toLowerCase()) && !airportMatches.some((x) => x.city === a.city && x.country === a.country)).slice(0, 4) : [], countries=qq.length>=2&&!dest?[...new Set(DEST_BASE.map(x=>x.country).filter(c=>c&&c.toLowerCase().startsWith(qq.toLowerCase())))].slice(0,4).map(country=>({country,city:country,code:"",flag:"🌍"})):[], list=[...countries,...airportMatches,...knownCityMatches], canFreeform = qq.length >= 2 && !dest && !list.some((a) => a.city.toLowerCase() === qq.toLowerCase()), ok = dest && !stopError(rows,df,dt) && (!dest.free||dest.country.trim()) && ((!df&&!dt)||(df&&dt&&dt>=df));
+
+
 	const inputSt = {
 		width: "100%",
 		background: "#0a2947",
@@ -12633,6 +12542,7 @@ function NewTripSheet({ onClose, onCreate, profile = {} }) {
 			children: kidsAges,
 			route: null,
 			checks: {
+        ...(rows.length?{stopsV1:rows}:{}),
 				tickets: false,
 				lodgeMain: false,
 				lodgeStop: false,
@@ -12712,6 +12622,7 @@ function NewTripSheet({ onClose, onCreate, profile = {} }) {
 		setDt(b);
 	}} style={{ marginBottom: 12 }} />
   <button className="jr-unsure" onClick={()=>{setDf("");setDt("")}}>{df?"Сбросить даты":"Пока не знаю даты · сохранится черновик"}</button>
+  {dest&&(rows.length?<StopEditor rows={rows} change={changePoints} from={df} to={dt}/>:<button className="tw-add" onClick={()=>setPoints([{id:"p"+Date.now(),kind:"stop",city:"",country:"",from:"",to:""},mainStop({dcName:dest.city,country:dest.country})])}>＋ Добавить остановку или страну</button>)}
   <h3>Кто едет</h3>
   <div style={{
 		display: "flex",
@@ -12729,65 +12640,9 @@ function NewTripSheet({ onClose, onCreate, profile = {} }) {
 		padding: "10px 12px",
 		marginBottom: 14
 	}}><KidsPicker ages={kidsAges} onChange={setKidsAges} /></div>
-  <details className="jr-extra"><summary>Название и разделы поездки</summary>
+  <details className="jr-extra"><summary>Своё название поездки</summary>
     <input style={{...inputSt,marginBottom:12}} maxLength={80} value={customTitle} placeholder={dest?.city||"Название поездки"} onChange={e=>setCustomTitle(e.target.value)}/>
-  <div style={{
-		background: "#0a2947",
-		border: `1px solid ${T.line2}`,
-		borderRadius: 16,
-		padding: 13,
-		marginBottom: 14
-	}}>
-    <div style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 10
-	}}><div style={{ flex: 1 }}><div style={{
-		fontSize: 14,
-		fontWeight: 800,
-		color: T.text
-	}}>Вся поездка под ключ</div><div style={{
-		fontSize: 12,
-		color: "#b7cde3",
-		marginTop: 3
-	}}>Сразу добавим все основные блоки подготовки</div></div><MiniSwitch label="Вся поездка под ключ" on={allBlocks} onChange={() => setAllBlocks(!allBlocks)} /></div>
-    <div style={{
-		fontSize: 12,
-		color: "#b7cde3",
-		lineHeight: 1.4,
-		margin: "11px 0 8px",
-		paddingTop: 10,
-		borderTop: `1px solid ${T.line}`
-	}}>Не нужны отдельные пункты? Выключите их до создания поездки.</div>
-    <div style={{
-		display: "grid",
-		gap: 7
-	}}>{blockOptions.map(([key, title, sub]) => <div key={key} style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 9,
-		padding: "7px 0"
-	}}><div style={{
-		flex: 1,
-		minWidth: 0
-	}}><div style={{
-		fontSize: 12.5,
-		color: T.text,
-		fontWeight: 700
-	}}>{title}</div><div style={{
-		fontSize: 12,
-		color: "#b7cde3",
-		marginTop: 2
-	}}>{sub}</div></div><MiniSwitch label={title} on={blocks[key]} onChange={() => setBlocks((x) => ({
-		...x,
-		[key]: !x[key]
-	}))} /></div>)}</div>
-  </div>
-  {profile.homeCity && <div style={{
-		fontSize: 12,
-		color: "#b7cde3",
-		marginBottom: 10
-	}}>Домашний город: {profile.homeCity}{profile.homeAirport ? ` · ${profile.homeAirport}` : ""}. Для поездки внутри {profile.homeCountry || "страны"} загранпаспортные требования не добавляются автоматически.</div>}
+
   </details>
   <p className="jr-private">Поездка закрытая. После создания можно пригласить друзей или открыть её в каталоге.</p>
   <button disabled={!ok} onClick={create} className="jr-primary">{!dest||df?"Создать поездку":"Сохранить черновик"}</button></Overlay>;
@@ -13188,7 +13043,7 @@ function PublicTripPreview({ trip, onClose, onOpenOwn, profile, setToast }) {
   </div></FullScreenOverlay>;
 }
 function RoutesScreen({ trips, publicTrips, publicLoading, reloadPublic, publicMore, loadMorePublic, profile, setToast, onOpenTrip, onNewTrip, onSearch, saved, onUnlike, onOpenSaved, recent, onClearRecent, onRunRecent }) {
-	const [catalog, setCatalog] = useState(false), [pubOpen, setPubOpen] = useState(null), [filter, setFilter] = useState("all"), [history, setHistory] = useState(false), [filterOpen, setFilterOpen] = useState(false), [publicFilters, setPublicFilters] = useState(PUBLIC_FILTER_DEFAULTS), [likedPublic, setLikedPublic] = useState(() => {
+	const [catalog, setCatalog] = useState(false), [pubOpen, setPubOpen] = useState(null), [history, setHistory] = useState(false), [filterOpen, setFilterOpen] = useState(false), [publicFilters, setPublicFilters] = useState(PUBLIC_FILTER_DEFAULTS), [likedPublic, setLikedPublic] = useState(() => {
 		const x = store.get("public_likes", []);
 		return Array.isArray(x) ? x : [];
 	});
@@ -13205,8 +13060,8 @@ function RoutesScreen({ trips, publicTrips, publicLoading, reloadPublic, publicM
     drafts.length && drafts.length+" "+plural(drafts.length,"черновик","черновика","черновиков"),
     past.length && "В архиве · "+past.length
   ].filter(Boolean);
-  const selected=rows.length>5 && groups.length>1 && groups.find(g=>g[0]===filter);
-  const list=selected?selected[2]:groups.flatMap(g=>g[2]);
+  const list=groups.flatMap(g=>g[2]);
+
 
 	const countries = [...new Set((publicTrips || []).map((t) => String(t.country || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ru"));
 	const pub = (publicTrips || []).filter((t) => {
@@ -13264,17 +13119,14 @@ function RoutesScreen({ trips, publicTrips, publicLoading, reloadPublic, publicM
     <p>{groups.length?stats.slice(0,2).join(" · "):"Соберите маршрут и пригласите друзей"}</p></div>
     <img src={journeyArt("bag")} alt=""/></header>
     <button className="jr-main" onClick={onNewTrip}>＋ Создать путешествие</button>
-    {rows.length>5&&groups.length>1&&<label className="jr-select">Показать<select value={selected?.[0]||"all"} onChange={e=>setFilter(e.target.value)}>
-      <option value="all">Все поездки</option>{groups.map(([key,name,items])=><option value={key} key={key}>{name} · {items.length}</option>)}
-    </select></label>}
-    {selected?list.map(renderCard):<>
+
       {!list.length&&<p className="jr-empty">Начните с направления. Даты и участников можно добавить позже.</p>}
-      {featured&&<><h2>{live.length?"Сейчас в пути":"Ближайшая поездка"}</h2><TripCard featured t={featured.t} onOpen={onOpenTrip}/></>}
+      {featured&&<TripCard featured t={featured.t} onOpen={onOpenTrip}/>}
       {catalogLink}
       {!!remaining.length&&<><h2>Другие поездки</h2>{remaining.map(renderCard)}</>}
-      {!!drafts.length&&<><h2>Черновики · {drafts.length}</h2>{drafts.map(renderCard)}</>}
-      {!!past.length&&<details className="jr-archive"><summary>Архив · {past.length}</summary>{past.map(renderCard)}</details>}
-    </>}
+      {!!drafts.length&&<details className="jr-archive"><summary>Черновики · {drafts.length}</summary>{drafts.map(renderCard)}</details>}
+      {!!past.length&&<details className="jr-archive"><summary>Завершённые · {past.length}</summary>{past.map(renderCard)}</details>}
+
 
     <div className="jr-links"><button onClick={onSearch}>Найти билеты</button><button aria-expanded={history} onClick={()=>setHistory(!history)}>Сохранённое · {saved.length}</button></div>
 
@@ -15771,6 +15623,7 @@ function App() {
 	const cacheAuthorized = useRef(!tgInitData()), syncAttempts = useRef({}), syncBlocked = useRef({}), searchSequence = useRef(0);
 	const syncTimers = useRef({}), mutationQueues = useRef({}), runningMutations = useRef({}), syncRunning = useRef({}), tripsRef = useRef([]);
 	const [syncStates, setSyncStates] = useState({});
+  const [syncIssues,setSyncIssues]=useState({});
 	const dirtyRead = () => store.get("dirty_trips", {}) || {};
 	const dirtyWrite = (v) => store.set("dirty_trips", v || {});
 	const dirtyMark = (id, base, local) => {
@@ -16328,7 +16181,7 @@ function App() {
 				} catch (e) {}
 			}
 		}
-		setTrips((p) => p.some((x) => x.id === trip.id) ? p.map((x) => x.id === trip.id ? next : x) : [next, ...p]);
+		setTrips((p) => p.some((x) => x.id === trip.id) ? p.map((x) => x.id === trip.id ? (Number(x.revision||0)>Number(next.revision||0)?x:next) : x) : [next, ...p]);
 	};
 	const setSyncStatus = (id, v) => setSyncStates((x) => ({
 		...x,
@@ -16366,6 +16219,7 @@ function App() {
 				candidate = ops.reduce((x, fn) => fn(x), base);
 				r = await syncTripToServer(candidate, base.revision || 0);
 			}
+      if(!r.ok&&r.status===503&&r.error==="index update pending"&&r.trip?.id===id)r={ok:true,trip:r.trip};
 			if (!r.ok || !r.trip) throw Object.assign(new Error(r.error || "save failed"), { status: r.status });
 			runningMutations.current[id] = [];
 			syncAttempts.current[id] = 0;
@@ -16404,6 +16258,7 @@ function App() {
 					422
 				].includes(e.status) || n >= 6;
 				setSyncStatus(id, permanent ? "blocked" : "error");
+        if(permanent)setSyncIssues(x=>({...x,[id]:syncProblem(e.status)+(e.status?" · "+e.status:"")}));
 				if (permanent) {
 					syncBlocked.current[id] = true;
 					setToast(e.status === 401 ? "Откройте приложение заново через Telegram" : "Изменения не сохранены. Проверьте данные и повторите сохранение.");
@@ -16434,6 +16289,7 @@ function App() {
 		scheduleTripFlush(id, 350);
 	};
 	const createTrip = (t) => {
+    if(!t.travelers?.length)t={...t,travelers:activeTravelers(t).map((x,i)=>({...x,name:"Путешественник "+(i+1)}))};
 		cacheAuthorized.current = true;
 		setTrips((p) => [t, ...p]);
 		dirtyMark(t.id, t, t);
@@ -16656,7 +16512,8 @@ function App() {
 			},
 			checks: {
 				...x.checks || {},
-				tickets: false
+				...(!itinerary(x).length?searchStops(r,query.destName||x.dcName,query.destCountry||x.country):{}),
+                routeBought: false, tickets: false
 			}
 		}));
 		setTripSection("tickets");
@@ -16712,7 +16569,8 @@ function App() {
 				prep: true
 			},
 			checks: {
-				tickets: false,
+				...searchStops(r,query.destName,query.destCountry),
+                tickets: false,
 				lodgeMain: false,
 				lodgeStop: false,
 				docs: {},
@@ -16935,7 +16793,7 @@ function App() {
 	let main = null;
 	if (tab === "routes") {
 		const curTrip = trips.find((t) => t.id === tripOpen);
-		if (top === "trip" && curTrip) main = <SharedTripScreen t={curTrip} initialBlk={tripSection} onBack={closeTripScreen} onUpdate={updateTrip} onReplaceTrip={replaceSharedTrip} onUndoable={showUndoable} syncState={syncStates[curTrip.id] || "saved"} onRetrySync={() => retryTrip(curTrip.id)} bottomStr={inset.bottomStr} onLeaveTrip={(id) => {
+		if (top === "trip" && curTrip) main = <SharedTripScreen t={curTrip} initialBlk={tripSection} onBack={closeTripScreen} onUpdate={updateTrip} onReplaceTrip={replaceSharedTrip} onUndoable={showUndoable} syncIssue={syncIssues[curTrip.id]} syncState={syncStates[curTrip.id] || "saved"} onRetrySync={() => retryTrip(curTrip.id)} bottomStr={inset.bottomStr} onLeaveTrip={(id) => {
 			dirtyClear(id);
 			setTrips((p) => p.filter((x) => x.id !== id));
 			closeTripScreen();

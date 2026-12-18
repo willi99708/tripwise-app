@@ -1,3 +1,4 @@
+import {vacant,ticketSummary,itinerary} from "./journey.js";
 import {localDay} from './route-state.js';
 export const tripBlocks = (t) => ({
 	tickets: true,
@@ -11,7 +12,7 @@ export const tripBlocks = (t) => ({
 });
 export function stopoverNeedsHotel(stop) { return !!stop && stop.kind !== "layover" && Number(stop.nights) > 0; }
 export function tripDocCompletion(t, doc) {
-	const travelers = (t && t.travelers || []).filter((x) => x && x.active !== false), states = t && t.travelerStates || {}, general = !!(t && t.checks && t.checks.docs && t.checks.docs[doc.id]);
+	const travelers = (t && t.travelers || []).filter((x) => x && x.active !== false && !vacant(x)), states = t && t.travelerStates || {}, general = !!(t && t.checks && t.checks.docs && t.checks.docs[doc.id]);
 	if (!travelers.length) return {
 		done: general ? 1 : 0,
 		total: 1,
@@ -33,6 +34,15 @@ export function tripDocCompletion(t, doc) {
 // Hotel checkout is exclusive. Stop at the first uncovered interval.
 export function lodgingGap(t) {
   if (!t.df || !t.dt || t.dt<=t.df) return null;
+  const stops=itinerary(t);
+  if(stops.length&&stops.every(x=>x.from&&x.to)){
+    for(const x of stops){
+      if(x.kind==='transit'||x.from===x.to)continue;
+      const gap=lodgingGap({df:x.from,dt:x.to,stays:(t.stays||[]).filter(y=>!y.city||y.city.trim().toLowerCase()===x.city.trim().toLowerCase())});
+      if(gap)return {...gap,city:x.city};
+    }
+    return null;
+  }
   let from=t.df;
   const stays=(t.stays||[]).filter(x=>x.done)
     .map(x=>[x.startDate||x.checkIn,x.endDate||x.checkOut])
@@ -64,7 +74,7 @@ export function calculateReadiness(t, requiredDocuments = []) {
 	});
 	if (b.tickets) groups.push({
 		w: 25,
-		items: [["tickets", hasFlight && !!checks.tickets]]
+		items: [["tickets", hasFlight && ticketSummary(t).all]]
 	});
 	if (b.lodging && (!t.df || !t.dt || t.df !== t.dt)) {
 		const stays = t.stays || [], xs = stays.length ? stays.map((x) => ["stay:" + x.id, !!x.done]) : [["lodging", false]];
