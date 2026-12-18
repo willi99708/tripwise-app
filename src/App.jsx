@@ -2443,7 +2443,7 @@ function BottomNav({ tab, setTab, bottomStr = "0px" }) {
 			padding: "1px 0 0",
 			color: active ? HOME_T.pink : HOME_T.subDim
 		}}>
-        <img className="tw-nav-art" src={atlasArt("tab-"+index)} alt=""/>
+        <img className="tw-nav-art" src={atlasArt("tab-"+index)+"?v=2"} alt=""/>
         <span style={{fontSize:"clamp(10px,2.95vw,12px)",fontWeight:active?700:500,color:active?"#ffffff":"#c7cfe0"}}>{label}</span>
       </button>;
     })}
@@ -3319,7 +3319,7 @@ function Home({onSearch,onPickDest,goTab,openServices,trips,onNewTrip,onOpenTrip
       {[
         ["wallet","Документы","Визы и анкеты с ИИ",()=>goTab("docs")],
         ["hotel","Отели","Скидки на жильё",()=>goTab("hotels")],
-        ["seat","Сервисы","eSIM, страховка и лаунжи",openServices]
+        ["seat","Сервисы",<>eSIM, страховки<br/>и лаунжи</>,openServices]
       ].map(([id,label,sub,action])=><button key={id} onClick={action}>
         <img alt="" src={atlasArt(id)}/><span><strong>{label}</strong><small>{sub}</small></span>
       </button>)}

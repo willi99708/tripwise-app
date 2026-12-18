@@ -1,8 +1,7 @@
 @font-face{font-family:"Golos Text";src:url(/fonts/golos.woff) format("woff");font-weight:400 900;font-display:swap}
 @font-face{font-family:Manrope;src:url(/fonts/manrope.woff) format("woff");font-weight:200 800;font-display:swap}
-.tw-nav-art{width:36px;height:36px;object-fit:contain}
-.tw-nav-art{opacity:.76}
-[aria-current=page] .tw-nav-art{opacity:1}
+.tw-nav-art{width:26px;height:26px;padding-top:2px;max-width:24px;object-fit:contain;object-position:center bottom;opacity:.85}
+[aria-current=page] .tw-nav-art{max-width:26px;padding-top:0;opacity:1}
 .tw-home{
   --gutter:clamp(14px,4.1vw,17px);
   --space:12px;
@@ -17,9 +16,10 @@
   min-height:clamp(142px,43vw,181px);padding:0 0 6px;
 }
 .tw-home::before{
-  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
-  background:url(/graphics/atlas/world.svg) center top/100% auto no-repeat,
-             url(/graphics/atlas/world.svg) 60% 240px/190% auto no-repeat;
+  content:"";position:absolute;inset:0 0 auto;aspect-ratio:720/310;z-index:-1;pointer-events:none;
+  background:url(/graphics/atlas/world.svg) center top/100% auto no-repeat;
+  -webkit-mask-image:linear-gradient(#000 74%,transparent);
+  mask-image:linear-gradient(#000 74%,transparent);
   opacity:.58;
 }
 .tw-home header::after{
@@ -39,14 +39,14 @@
   --cut:radial-gradient(circle at 82% 0,transparent 5px,#000 5.6px) top/100% 51% no-repeat,
         radial-gradient(circle at 82% 100%,transparent 5px,#000 5.6px) bottom/100% 51% no-repeat;
   -webkit-mask:var(--cut);mask:var(--cut);
-  position:relative;justify-content:center;width:100%;min-height:52px;padding:10px 18%;
+  position:relative;justify-content:center;width:100%;min-height:52px;gap:12px;padding:10px 18% 10px 0;
   margin-bottom:4px;border:0;border-radius:14px;background:rgba(255,247,232,.94);
   color:#001a36;font-size:clamp(15px,4.5vw,18px);text-align:center;
 }
 .tw-search:focus-visible{outline-offset:-4px;outline:3px solid #286496}
 .tw-search::after{content:"";position:absolute;left:82%;inset-block:8px;border-left:1px dashed #664a244a}
-.tw-search svg{position:absolute;left:9%;transform:translateX(-50%)}
-.tw-search svg:last-child{left:91%}
+.tw-search svg{flex:none}
+.tw-search svg:last-child{position:absolute;left:91%;transform:translateX(-50%)}
 .tw-goals{display:flex;gap:5px;flex-wrap:wrap;margin:9px 0 14px}
 .tw-goals button{flex:auto;justify-content:center;text-align:center;padding:5px 6px;font:550 clamp(12px,3.38vw,14px)/1.2 "Golos Text",sans-serif;border-radius:14px;color:#e5e8ff}
 .tw-goals button[aria-pressed=true]{border-color:#ce95ff;background:#46255f;color:white}
@@ -67,7 +67,7 @@
 .tw-trip button:focus-visible{outline-offset:-3px}
 .tw-trip .tw-overview{padding:9px 9px 9px 15px;gap:7px}
 .tw-overview img{flex:none;width:36%;max-width:124px;aspect-ratio:1.1;object-fit:contain;filter:drop-shadow(0 5px 5px #1c082d40)}
-.tw-place{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 8px;margin-bottom:6px}
+.tw-place{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 11px;margin-bottom:6px}
 .tw-place strong{font-size:clamp(19px,5.6vw,23px);line-height:1.16;margin:0}
 .tw-place>span{font-size:13px;font-weight:500;color:#e6f7ff}
 .tw-trip small{color:#f1edff;font-size:13px}
@@ -88,6 +88,7 @@
 .tw-tools button:first-child img{width:100%;height:clamp(86px,26vw,110px);align-self:center}
 .tw-tools button:nth-child(2){background:linear-gradient(115deg,#874764e0,#a75268d9)}
 .tw-tools button:last-child{background:linear-gradient(120deg,#126589dc,#1c5e86dd)}
+.tw-tools button:last-child img{width:min(38%,calc(100% - 116px))}
 .tw-tools small{color:#f5eef7;text-wrap:pretty}
 .tw-heading{display:flex;gap:6px;justify-content:space-between;align-items:center;margin:0}
 .tw-heading h2{font-size:clamp(16px,4.76vw,20px);line-height:1.2}
@@ -99,14 +100,14 @@
 #tw-ideas small{color:#f0ebff;font-size:14px}
 button.tw-hub{background:#302452;color:#f0e3ff;font-size:14px;margin:8px 0}
 @media(max-width:365px){
- .tw-nav-art{width:31px;height:31px}
  .tw-home{--tile-gap:8px;--space:10px}
  .tw-trip .tw-overview{padding-left:12px}
  .tw-overview img{width:32%}
- .tw-place{gap:2px 5px}
+ .tw-place{gap:2px 8px}
  .tw-trip small,.tw-place>span{font-size:12px}
  .tw-tools button,.tw-tools button:first-child{padding:7px;gap:5px}
  .tw-tools img{width:32%}
+ .tw-tools button:last-child img{width:min(32%,calc(100% - 105px))}
  .tw-search svg{width:21px;height:21px}
  .tw-tools strong{font-size:15px}
  .tw-tools small{font-size:12px}
