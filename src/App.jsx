@@ -2416,12 +2416,12 @@ function BottomNav({ tab, setTab, bottomStr = "0px" }) {
 		minHeight: 82,
 		padding: `8px 7px max(${bottomStr}, 12px)`,
 		display: "flex",
-		background: "rgba(3,11,23,.97)",
+		background: "rgba(0,20,41,.97)",
 		backdropFilter: "blur(18px)",
 		borderTop: `1px solid ${HOME_T.border}`,
 		boxShadow: "0 -10px 28px rgba(0,0,0,.18)"
 	}}>
-    {items.map(([k, label]) => {
+    {items.map(([k, label], index) => {
 		const active = tab === k;
 		return <button aria-current={active?"page":undefined} key={k} onClick={() => {
 			trackPage(YM_TAB_PATH[k] || "/" + k, YM_TAB_TITLE[k] || label);
@@ -2431,7 +2431,8 @@ function BottomNav({ tab, setTab, bottomStr = "0px" }) {
 		}} className="press" style={{
 			flex: 1,
 			minWidth: 0,
-			background: "none",
+			background: active ? "#ffffff14" : "none",
+			borderRadius: 16,
 			border: "none",
 			cursor: "pointer",
 			display: "flex",
@@ -2442,8 +2443,8 @@ function BottomNav({ tab, setTab, bottomStr = "0px" }) {
 			padding: "1px 0 0",
 			color: active ? HOME_T.pink : HOME_T.subDim
 		}}>
-        <img className="tw-nav-art" src={art(k)} alt=""/>
-        <span style={{fontSize:"clamp(10px,2.95vw,12px)",fontWeight:active?800:600,color:active?"#f4b7ff":"#c7cfe0"}}>{label}</span>
+        <img className="tw-nav-art" src={atlasArt("tab-"+index)} alt=""/>
+        <span style={{fontSize:"clamp(10px,2.95vw,12px)",fontWeight:active?700:500,color:active?"#ffffff":"#c7cfe0"}}>{label}</span>
       </button>;
     })}
   </div>;
@@ -3307,7 +3308,9 @@ function Home({onSearch,onPickDest,goTab,openServices,trips,onNewTrip,onOpenTrip
 
     </header>
     <button className="tw-search" onClick={()=>onSearch("best")}>
-      <img alt="" src={atlasArt("plane")}/><span>Найти авиабилеты</span>
+      <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
+        <path d="M21 3c-1-1-2.7-.6-4  .7l-4.4 4.4L4 6 2.4 7.6l7 4-4.2 4.6-3-.3L1 17l4 2 2 4 1.2-1.2-.3-3 4.6-4.2 4 7L18 20l-2.1-8.6L20.3 7C21.6 5.7 22 4 21 3Z"/>
+      </svg><span>Найти авиабилеты</span>
       <svg aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="10" cy="10" r="7"/><path d="M15 15L22 22"/></svg>
     </button>
     {current && <HomeTrip {...current} onOpenTrip={onOpenTrip}/>}
@@ -3323,7 +3326,7 @@ function Home({onSearch,onPickDest,goTab,openServices,trips,onNewTrip,onOpenTrip
     </section>
     <div className="tw-inspiration">
     <div className="tw-heading"><h2>Две страны за одну поездку</h2>
-      <button aria-expanded={all} aria-controls="tw-ideas" onClick={()=>setAll(!all)}>{all?"Свернуть":"Все"}</button>
+      <button aria-expanded={all} aria-controls="tw-ideas" onClick={()=>setAll(!all)}>{all?"Свернуть":"Все"}<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2"><path d={all?"m3 10 5-5 5 5":"m6 3 5 5-5 5"}/></svg></button>
     </div>
     <section id="tw-ideas" aria-label="Идеи маршрутов">
       {choices.slice(0,all?choices.length:2).map(([city,hub,code,id])=><button key={id} aria-label={city+" + "+hub+" · Подобрать даты"} onClick={()=>onPickDest(id,{code,hub})}>
@@ -17512,7 +17515,7 @@ input:not([type=checkbox]):not([type=radio]),textarea,select{min-width:0;max-wid
 		maxWidth: 420,
 		minWidth: 0,
 		paddingTop: safeTop,
-		background: tab==="home" ? "linear-gradient(#050f27,#080f24 60%,#060c1e)" : `radial-gradient(105% 54% at 78% 0%, #0d1830 0%, ${HOME_T.bg} 48%, ${HOME_T.bgDeep} 100%)`,
+		background: tab==="home" ? "linear-gradient(#001831,#00182f 60%,#00152b)" : `radial-gradient(105% 54% at 78% 0%, #0d1830 0%, ${HOME_T.bg} 48%, ${HOME_T.bgDeep} 100%)`,
 		color: tab === "home" ? HOME_T.text : T.text,
 		fontFamily: "Manrope,sans-serif",
 		display: "flex",
