@@ -1,6 +1,6 @@
 export function tripMatchesRoute(t,route,search) {
   if (!t.route || !route || !search) return false;
-  return routeKey(t.route,{oc:t.oc,dc:t.dc,df:t.df||'',dt:t.dt||'',a:t.route.searchAdults??t.adults??1,ch:t.route.searchChildren??t.children??[]})
+  return routeKey(t.route,{oc:t.oc,dc:t.dc,df:t.df||'',dt:t.route.searchReturn??t.dt??'',a:t.route.searchAdults??t.adults??1,ch:t.route.searchChildren??t.children??[]})
     === routeKey(route,search);
 }
 export function routeChanges(t,search) {
@@ -31,7 +31,7 @@ export function routeSearch(route, query = {}, snapshot) {
 export function routeKey(route, context) {
   const legs = route?.segments?.length ? route.segments : [...(route?.outbound?.segments || []), ...(route?.return?.segments || [])];
   return JSON.stringify([context.oc,context.dc,context.df,context.dt,context.a,context.ch,
-    !!route?.agent,!!route?.selfTransfer,legs.length ? legs.map(s=>[s.mode,s.fromCode,s.toCode,s.departISO,s.flightNumber,s.direction,s.transfers]) : route?.id]);
+    route?.strategy||"",!!route?.agent,!!route?.selfTransfer,legs.length ? legs.map(s=>[s.mode,s.fromCode,s.toCode,s.departISO,s.flightNumber,s.direction,s.transfers]) : route?.id]);
 }
 export function matchesSaved(entry, route, context) {
   return !!entry.route && routeKey(entry.route, routeSearch(entry.route, entry.query, entry.search)) === routeKey(route, context);

@@ -1,3 +1,5 @@
+import "./flights.css";
+import {cities,cityCode,pilot,assemble} from "./domain/planner.js";
 import "./home.css";
 import "./journeys.css";
 import {vacant,occupied,itinerary,stopError,ticketSummary,ticketSync,visiblePolls,syncProblem} from "./domain/journey.js";
@@ -1840,10 +1842,12 @@ const pad = (n) => String(n).padStart(2, "0");
 const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const fmtShort = (d) => d ? `${d.getDate()} ${MONTHS_S[d.getMonth()]}` : "";
 let searchController = null;
-async function apiSearch(req) {
-	searchController?.abort();
+async function apiSearch(req,parent) {
+ if(parent?.aborted)throw new Error("cancelled");
+ if(!parent)searchController?.abort();
 	const ctrl = new AbortController();
-	searchController = ctrl;
+	if(!parent)searchController = ctrl;
+ const cancel=()=>ctrl.abort(); parent?.addEventListener("abort",cancel,{once:true});
 	const timer = setTimeout(() => ctrl.abort(), 35e3);
 	try {
 		const r = await fetch(`${API_BASE}?action=search-routes`, {
@@ -1857,8 +1861,9 @@ async function apiSearch(req) {
 		});
 		const d = await r.json();
 		if (!r.ok || !d.ok) throw Object.assign(new Error(d.error || "Search unavailable"), { status: r.status });
-		return { routes: Array.isArray(d.routes) ? d.routes : [], priceNotice: d.priceNotice || "" };
+		return { ...d, routes: Array.isArray(d.routes) ? d.routes : [], priceNotice: d.priceNotice || "" };
 	} finally {
+    parent?.removeEventListener("abort",cancel);
 		clearTimeout(timer);
 	}
 }
@@ -3095,12 +3100,11 @@ function SearchSheet({ form, setForm, onClose, onSubmit, setToast }) {
 			null
 		]
 	];
-	const valid = form.origin && form.dest && form.dep && (!form.round || form.ret);
+	const valid = form.origin && form.dest && cityCode(form.origin.code)!==cityCode(form.dest.code) && form.dep && (!form.round || form.ret);
 	return <>
-    <Overlay onClose={onClose}>
-      <SheetHead title="Выберите данные для поиска" onClose={onClose} />
-      <SearchGoals value={form.goal} onChange={goal=>setForm({...form,goal})}/>
-      {form.via && <button className="tw-hub" onClick={()=>setForm({...form,via:null})}>Туда через {form.via.hub} · убрать ×</button>}
+    <Overlay journey onClose={onClose}>
+      <SheetHead art="tickets" title="Куда летим?" onClose={onClose} />
+      <div className="fl-search">
       <div style={{
 		display: "flex",
 		flexDirection: "column",
@@ -3110,9 +3114,9 @@ function SearchSheet({ form, setForm, onClose, onSubmit, setToast }) {
 		display: "flex",
 		alignItems: "center",
 		gap: 12,
-		background: T.card,
+		background: "#143958ac",
 		border: `1px solid ${T.line}`,
-		borderRadius: 14,
+		borderRadius: 17,
 		padding: "12px 14px",
 		cursor: fn ? "pointer" : "default"
 	}}>
@@ -3120,7 +3124,7 @@ function SearchSheet({ form, setForm, onClose, onSubmit, setToast }) {
 		width: 34,
 		height: 34,
 		borderRadius: 10,
-		background: GRAD.violet,
+		background: "#1e5274",
 		display: "grid",
 		placeItems: "center"
 	}}><Icon d={ic} size={17} color="#fff" /></div>
@@ -3152,15 +3156,17 @@ function SearchSheet({ form, setForm, onClose, onSubmit, setToast }) {
       </div>
       <div style={{
 		marginTop: 12,
-		background: T.card,
+		background: "#143958ac",
 		border: `1px solid ${T.line}`,
-		borderRadius: 14,
+		borderRadius: 17,
 		padding: "11px 12px"
 	}}><KidsPicker ages={form.children || []} onChange={(a) => setForm({
 		...form,
 		children: a
 	})} /></div>
-      <div style={{ marginTop: 14 }}><Btn onClick={() => valid ? onSubmit() : setToast("Заполните откуда, куда и даты")} style={{ opacity: valid ? 1 : .55 }}>Найти маршруты&nbsp;&nbsp;✦</Btn></div>
+      <FlightOptions form={form} setForm={setForm}/>
+      <button className="fl-primary" disabled={!valid} aria-disabled={!valid} onClick={()=>valid?onSubmit():setToast("Укажите города и даты")}>Найти билеты</button>
+      </div>
     </Overlay>
     {picker && <AirportPicker title={picker === "origin" ? "Откуда" : "Куда"} onClose={() => setPicker(null)} onPick={(a) => {
 		setForm({
@@ -3315,217 +3321,146 @@ function Skeleton() {
 		animation: "sh 1.3s infinite"
 	}} />;
 }
-function RouteCard({ query, r, onOpen, liked, onLike, i }) {
-	const risk = connectionRisk(r);
-	const grad = r.badge === "cheapest" ? GRAD.sunset : r.badge === "unexpected" ? GRAD.city : GRAD.night;
-	const dur = legDur(r.segments);
-	const codesOf = (segs) => (segs || []).map((s, idx) => idx === 0 ? [s.fromCode, s.toCode] : [s.toCode]).flat();
-	const outSegs = r.roundTrip ? r.outbound && r.outbound.segments || r.segments.filter((s) => s.direction !== "return") : r.segments;
-	const retSegs = r.roundTrip ? r.return && r.return.segments || r.segments.filter((s) => s.direction === "return") : [];
-	const CodeLine = ({ segs, dir }) => {
-		const cs = codesOf(segs);
-		if (!cs.length) return null;
-		const planeIcon = dir === "ret" ? "/graphics/plane_l.png" : "/graphics/plane_r.png";
-		return <div style={{
-			display: "flex",
-			alignItems: "center",
-			gap: 5,
-			flexWrap: "wrap"
-		}}>{cs.map((c, idx) => <React.Fragment key={idx}>{idx > 0 && <img src={planeIcon} alt="" onError={(e) => {
-			e.currentTarget.style.visibility = "hidden";
-		}} style={{
-			width: 14,
-			height: 14,
-			objectFit: "contain",
-			flexShrink: 0,
-			opacity: .8
-		}} />}<span style={{
-			fontSize: 13,
-			fontWeight: 700,
-			color: T.text
-		}}>{c}</span></React.Fragment>)}</div>;
-	};
-	const LegSub = ({ segs, stop, waitMin, legMin }) => {
-		const planes = (segs || []).filter((s) => s.mode === "plane" || !s.mode);
-		const intra = planes.reduce((n, s) => n + (s.transfers || 0), 0);
-		const junctions = Math.max(0, Math.max(0, planes.length - 1) - (stop ? 1 : 0));
-		const t = intra + junctions;
-		const durSum = legMin != null && legMin > 0 ? legMin : (segs || []).reduce((n, s) => n + (s.durationMin || 0), 0);
-		const durTxt = legTimeUnverified(segs) ? "Полное время — у продавца" : durSum > 0 ? hm(durSum) : "";
-		let txt, col = T.subd;
-		if (stop) {
-			txt = [durTxt && `${durTxt} в пути`, stopoverText(stop)].filter(Boolean).join(" · ");
-			col = T.green;
-		} else {
-			const trTxt = planes.some(s=>s.transferCountKnown===false||s.timingUnverified&&!s.transfers) ? "пересадки не уточнены" : t > 0 ? `${t} ${plural(t, "пересадка", "пересадки", "пересадок")}${waitMin > 0 ? ` на ${hm(waitMin)}` : ""}` : "прямой";
-			txt = durTxt ? `${durTxt} · ${trTxt}` : trTxt;
-		}
-		return <div style={{
-			fontSize: 12,
-			color: col,
-			marginTop: 1
-		}}>{txt}</div>;
-	};
-	return <div onClick={onOpen} className="press card-in" style={{
-		background: T.card,
-		border: `1px solid ${T.line}`,
-		borderRadius: 20,
-		padding: 14,
-		cursor: "pointer",
-		animationDelay: `${i * 70}ms`
-	}}>
-    <div style={{
-		display: "flex",
-		justifyContent: "space-between",
-		alignItems: "flex-start"
-	}}>
-      <div style={{
-		display: "flex",
-		gap: 6,
-		flexWrap: "wrap"
-	}}>{(r.picks || [r.badge]).map((p) => {
-		const l = LABELS[p];
-		return l ? <Badge key={p} label={l.t} color={l.c} icon={l.icon} /> : null;
-	})}</div>
-      {r.priced && r.savings > 0 && <span style={{
-		color: T.green,
-		fontWeight: 800,
-		fontSize: 14
-	}}>↓ {rub(r.savings)}</span>}
-    </div>
-    <div style={{
-		display: "flex",
-		gap: 12,
-		marginTop: 12
-	}}>
-      <div style={{ flex: 1 }}>
-        <div style={{
-		fontFamily: "Sora,sans-serif",
-		fontWeight: 700,
-		fontSize: 15.5,
-		color: T.text,
-		lineHeight: 1.25
-	}}>{r.title || (r.stopover ? `Через ${r.stopover.city}` : "План путешествия")}</div>
-        <div style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 5,
-		marginTop: 10
-	}}>
-          <div style={{
-		flex: 1,
-		display: "flex",
-		flexDirection: "column",
-		gap: 4
-	}}>
-            <div><CodeLine segs={outSegs} dir="out" /><LegSub segs={outSegs} stop={r.roundTrip ? r.outbound && r.outbound.stopover : r.stopover} waitMin={r.roundTrip ? r.outbound && r.outbound.waitMin || 0 : r.waitMin || 0} legMin={r.roundTrip ? r.durationOut != null ? r.durationOut : r.outbound && r.outbound.durationMin : r.durationMin} /></div>
-            {r.roundTrip && retSegs.length > 0 && <div><CodeLine segs={retSegs} dir="ret" /><LegSub segs={retSegs} stop={r.return && r.return.stopover} waitMin={r.return && r.return.waitMin || 0} legMin={r.durationRet != null ? r.durationRet : r.return && r.return.durationMin} /></div>}
-          </div>
-          <Icon d={I.chevR} size={16} color={T.violet} />
-        </div>
-      </div>
-      <Porthole image={coverSrc(query)} grad={grad} h={84} style={{
-		width: "30%", maxWidth:110, backgroundPosition:"68% center",
-		borderRadius: 14
-	}} />
-    </div>
-    <div style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 10,
-		marginTop: 12,
-		paddingTop: 12,
-		borderTop: `1px solid ${T.line}`
-	}}>
-      <Icon d={r.stopover ? I.moon : I.clock} size={18} color={T.violet} />
-      <div style={{ flex: 1 }}><div style={{
-		fontSize: 12.5,
-		color: T.text,
-		fontWeight: 600
-	}}>{r.agent ? "Единый вариант" : r.selfTransfer ? "Самопересадка" : r.roundTrip ? "Туда и обратно" : "В одну сторону"}</div><div style={{
-		fontSize: 12,
-		color: T.subd
-	}}>{risk || (query.adults>1 ? `За ${query.adults} взрослых` : "За 1 взрослого")}</div></div>
-      <div style={{
-		fontFamily: "Sora,sans-serif",
-		fontWeight: 800,
-		fontSize: 18,
-		color: T.text
-	}}>{rub(r.total)}</div>
-      <div onClick={(e) => {
-		e.stopPropagation();
-		onLike(r);
-	}} className="press" style={{
-		cursor: "pointer",
-		padding: 4
-	}}><Icon d={I.heart} size={20} color={liked ? T.pink : T.subd} /></div>
-    </div>
-  </div>;
+const flightLabel=day=>fmtShort(parseDay(day?.slice(0,10)));
+const moneyLabel=q=>q.children?.length?"только за взрослых":q.adults>1?"за "+q.adults+" взрослых":"за человека";
+const legsOf=(r,back)=>r[back?"return":"outbound"]?.segments||r.segments?.filter(s=>(s.direction==="return")===back)||[];
+const stopsOf=r=>[r.outbound?.stopover||(!r.roundTrip&&r.stopover),r.return?.stopover].filter(Boolean);
+const flightHubName=h=>cities[h]?.[0]||AIRPORTS.find(a=>a.code===h)?.city||h;
+function FlightArt({code}){
+ const east=['PEK','PVG','CAN','CTU','SZX','XIY','KUL','SIN','TAS'];
+ const west=['ICN','KIX','HAN','CMB','MNL','DEL','DOH','AUH','MCT'];
+ const c=({SGN:'HAN',CXR:'HAN',OSA:'KIX',SEL:'ICN',BJS:'PEK',SHA:'PVG'})[code]||code;
+ const i=[...east,...west].indexOf(c);
+ if(i>=0)return <span className="fl-art" aria-hidden="true" style={{backgroundImage:'url('+atlasArt(i<9?'east':'west')+')',backgroundPosition:(i%3)*50+'% '+(Math.floor(i/3)%3)*50+'%'}}/>;
+ const key=coverKey({dc:c});
+ return <img className="fl-art" alt="" src={c==="HKG"?journeyArt("hongkong"):key==="journey"?journeyArt("mountain"):atlasArt(key)}/>;
 }
-function Results({ query, form, onShift, routes, loading, error, onRetry, onBack, onEdit, onOpen, isLiked, onLike }) {
-  const [sort,setSort] = useState(["price","time"].includes(form.goal)?form.goal:"best");
-  const [country,setCountry]=useState(form.goal==="country");
-  const [ignoreVia,setIgnoreVia]=useState(false);
-  const hub=form.via;
-  const matches=hub&&!ignoreVia?routes.filter(r=>viaOutbound(r,hub.code)):routes;
-  const filtered=country?matches.filter(r=>extraCountry(r,form,AIRPORTS)):matches;
-  const visible = orderedRoutes(filtered,sort);
-  const chip = active => ({
-    minHeight:40, padding:"7px 11px", borderRadius:14, cursor:"pointer",
-    background:active?GRAD.violet:T.card, color:active?"white":T.text, fontWeight:700,
-    fontSize:12, border:"1px solid "+T.line
-  });
-  return <div style={{ animation:"slideIn .18s ease-out" }}>
-    <div style={{display:"flex",alignItems:"center",gap:8,padding:"14px 18px 8px"}}>
-      <button type="button" aria-label="Назад" style={chip(false)} onClick={onBack}>←</button>
-      <div style={{minWidth:0,flex:1,fontWeight:800,fontSize:15,color:T.text,overflowWrap:"anywhere"}}>
-        {query.origin} → {query.destName}
-        <div style={{fontSize:12,color:T.subd,marginTop:4}}>{query.datesLabel}</div>
-      </div>
-      <button type="button" style={chip(false)} onClick={onEdit}>Изменить</button>
-    </div>
-    {!loading && !error && <div style={{display:"flex",gap:6,padding:"6px 20px",flexWrap:"wrap"}}>
-      {[-1,1].map(delta=>{
-        const next=shiftSearch(form,delta);
-        if(!next) return null;
-        return <button type="button" key={delta} style={{...chip(false),flex:"1 1 auto"}} onClick={()=>onShift(next)}>
-          {delta<0?"← ":""}{fmtShort(next.dep)}{next.ret?" — "+fmtShort(next.ret):""}{delta>0?" →":""}
-        </button>
-      })}
+function FlightOptions({form,setForm}){
+ const hubs=pilot({...form,noSplit:false});
+ const [open,toggle]=useState(!!form.via);
+ const set=data=>setForm({...form,...data});
+ if(!hubs.length)return <p className="fl-note">Для этого направления ищем обычные авиабилеты.</p>;
+ const groups=[...new Set(Object.values(cities).map(c=>c[1]))];
+ return <section className="fl-extra">
+  <button className="fl-between" aria-expanded={open} onClick={()=>toggle(!open)}><span>Пожелания к пересадке<small>{form.noSplit?"Только авиабилеты":form.via?"Через "+form.via.hub:"Любой город · "+(({short:"6–12 часов",day:"12–24 часа",long:"1–3 суток"})[form.stay]||"до 3 суток")}</small></span>{open?"−":"＋"}</button>
+  {open&&<><label><input type="checkbox" checked={!form.noSplit} onChange={e=>set({noSplit:!e.target.checked,via:null,goal:'best'})}/>Искать отдельные билеты с остановкой</label>
+  {!form.noSplit&&<>
+   <label>По дороге туда<select value={form.via?.code||""} onChange={e=>{const code=e.target.value;set({via:code?{code,hub:flightHubName(code)}:null,goal:code?"country":"best"})}}>
+    <option value="">Любой город</option>
+    {groups.map(g=><optgroup label={g} key={g}>{Object.keys(cities).filter(k=>cities[k][1]===g&&cityCode(k)!==cityCode(form.dest.code)).map(k=><option key={k} value={k}>{cities[k][0]}</option>)}</optgroup>)}
+   </select></label>
+   <label>Остановка<select value={form.stay||"any"} onChange={e=>set({stay:e.target.value})}><option value="any">6–72 часа</option><option value="short">6–12 часов</option><option value="day">12–24 часа</option><option value="long">1–3 суток</option></select></label>
+   {form.round&&<><label>Ночей в месте отдыха<select value={form.minimum||0} onChange={e=>set({minimum:+e.target.value})}>{[0,1,2,3,4,5,7,10,14].map(n=><option value={n} key={n}>{n?"От "+n:"Любое число"}</option>)}</select></label>
+   <label><input type="checkbox" checked={!form.sameHub} onChange={e=>set({sameHub:!e.target.checked})}/>Разные города туда и обратно</label></>}
+   <label><input type="checkbox" checked={!!form.noChange} onChange={e=>set({noChange:e.target.checked})}/>Только подтверждённые стыковки в одном аэропорту</label>
+   <small>Обратная дата — вылет из места отдыха. Возвращение домой может быть позже. Соседние даты ±3 дня покажем в выдаче.</small>
+  </>}</>}
+ </section>
+}
+function FlightLine({r,back=false}){
+ const legs=legsOf(r,back),a=legs[0],b=legs.at(-1);
+ if(!a)return null;
+ const d=back?r.durationRet:r.durationOut||r.outbound?.durationMin||(!r.roundTrip?r.durationMin:0);
+ const n=legs.reduce((sum,s)=>sum+Number(s.transfers||0),legs.length-1);
+ const unknown=legs.some(s=>s.transferCountKnown===false||s.timingUnverified&&!s.transfers);
+ const count=unknown?"Пересадки уточняются":n?n+" "+plural(n,"пересадка","пересадки","пересадок"):"Прямой";
+ const plus=b.arriveLocalDate&&a.departISO?calendarGap(a.departISO.slice(0,10),b.arriveLocalDate):0;
+ const known=r[back?"return":"outbound"]?.stopover||(!back&&!r.roundTrip&&r.stopover);
+ return <div className="fl-flight">
+  <div><b>{depOf(a)}</b><small>{a.fromCode} · {flightLabel(a.departISO)}</small></div>
+  <div>{d>0?hm(d):"Время у продавца"}<i>{Array.from({length:Math.min(n,4)},(_,i)=><em key={i}/>)}</i><span>{known?known.city+" · "+hm(known.waitMin):count}</span></div>
+  <div><b>{arrOf(b)}{plus>0&&<sup>+{plus}</sup>}</b><small>{b.toCode}{b.arriveLocalDate?" · "+flightLabel(b.arriveLocalDate):""}</small></div>
+  {n>0&&!known&&<small className="fl-unknown">{legs.length>1?legs.slice(1).map(s=>flightHubName(s.fromCode)+(s.connectMin?" · "+hm(s.connectMin):"")).join(" / "):"Город и время пересадки — у продавца"}</small>}
+ </div>
+}
+function FlightHeart({onLike,liked,r}){
+ return <button className="fl-heart" aria-label={liked?"Убрать из сохранённых":"Сохранить маршрут"} aria-pressed={!!liked} onClick={()=>onLike(r)}><Icon d={I.heart} color={liked?"#ff9fbc":"#d9eafa"}/></button>
+}
+function FlightScene({r,query}){
+ const out=r.outbound?.stopover,back=r.return?.stopover;
+ const codes=[out?.hubCode,query.destCode,back?.hubCode].filter((x,i,all)=>x&&all.indexOf(x)===i);
+ if(!out&&back)codes.reverse();
+ return <div className="fl-scene"><svg viewBox="0 0 320 90" aria-hidden="true"><path d="M50 62 Q141 -23 259 52" fill="none" stroke="#ffda86" strokeWidth="2" strokeDasharray="5 6" strokeLinecap="round"/></svg><img alt="" src={atlasArt('plane')}/>{codes.map(c=><FlightArt key={c} code={c}/>)}</div>
+}
+function PriceGap({r}){
+ if(!r.baseTotal)return null;
+ return <small className={r.savings>0?"fl-green":""}>{r.savings===0?"Как обычный перелёт":rub(Math.abs(r.savings))+(r.savings>0?" дешевле":" дороже")+" обычного варианта"} · только билеты</small>
+}
+function RouteCard({query,r,onOpen,liked,onLike,badge}){
+ const adventure=!!r.strategy;
+ const stops=stopsOf(r);
+ const countries=[...new Set([r.outbound?.stopover?.country,query.destCountry,r.return?.stopover?.country].filter(Boolean))];
+ const links=r.bookingLinks?.length||1;
+ const price=<div className="fl-price"><b>{rub(r.total)}</b><small>{moneyLabel(query)}</small></div>;
+ return <article className={"fl-card"+(adventure?" fl-trip":"")}>
+  <FlightHeart {...{r,onLike,liked}}/>
+  <button className="fl-body" onClick={()=>onOpen(r)}>
+   {adventure?<><FlightScene {...{r,query}}/><div className="fl-content">
+    <div className="fl-tag">{badge||"С остановкой"}</div><h2>{countries.join(" + ")}</h2>
+    {['outbound','main','return'].map(k=>k==='main'?<div key={k} className="fl-place"><strong>{query.destName}</strong><span>{r.roundTrip?r.resortNights+" "+plural(r.resortNights,"ночь","ночи","ночей"):"Пункт назначения"}</span></div>:r[k]?.stopover?<div className="fl-place" key={k}><span>{r[k].stopover.city} · {k==="return"?"обратно":"туда"}</span><strong>{hm(r[k].stopover.waitMin)}</strong></div>:null)}
+    <div className="fl-rule"/>{price}<PriceGap r={r}/>
+    <small>{r.strategy==="nested"?"Два билета туда-обратно":r.strategy==="outer"?"Туда-обратно до остановки + 2 билета":r.strategy==="inner"?"Туда-обратно до курорта + 2 билета":links+" "+plural(links,"покупка","покупки","покупок")} · самостоятельные пересадки</small>
+    {stops.some(s=>s.unknown||s.change)&&<small className="fl-warn">{stops.some(s=>s.change)?"Смена аэропорта":"Уточните аэропорты стыковки"}</small>}
+    {r.roundTrip&&<small>Дома {flightLabel(r.endDate)}</small>}
+    <div className="fl-link">Посмотреть маршрут <Icon d={I.arrow} color="currentColor"/></div>
+   </div></>:<div className="fl-content">
+     {price}<div className="fl-carriers">{[...new Set(r.segments.map(s=>s.airline).filter(Boolean))].join(" · ")}{badge&&<span className="fl-tag">{badge}</span>}</div>
+     <FlightLine r={r}/>{r.roundTrip&&<FlightLine r={r} back/>}
+     <div className="fl-link"><span>{r.agent?"Туда и обратно":links>1?"Отдельные билеты":"В одну сторону"}</span><span>Подробнее ›</span></div>
     </div>}
-    {error ? <div style={{ padding: "24px 20px" }}><ErrorState title="Не удалось загрузить маршруты" sub="Поиск сохранён. Проверьте соединение и повторите запрос." onRetry={onRetry} /></div> : <>
-    <div style={{ padding: "9px 20px 0" }}>
-      <div style={{
-		fontFamily: "Sora,sans-serif",
-		fontWeight: 800,
-		fontSize: 20,
-		color: T.text
-	}}>{loading ? "Ищем лучшие варианты…" : visible.length ? <>{visible.length} {plural(visible.length, "маршрут", "маршрута", "маршрутов")}</> : country ? "Нет пересадок в другой стране" : hub && !ignoreVia ? "Нет совпадений для этой пересадки" : "Попробуйте соседние даты"}</div>
-      {form.goal==="country" && !loading && <button className="tw-hub" onClick={()=>setCountry(!country)}>{country?"Снять фильтр «Ещё одна страна»":"Только через другую страну"}</button>}
-      {hub && !loading && <button className="tw-hub" onClick={()=>setIgnoreVia(!ignoreVia)}>
-        {ignoreVia?"Только через "+hub.hub:"Через "+hub.hub+" · Показать все ("+routes.length+")"}
-      </button>}
-      <div style={{
-		color: T.subd,
-		fontSize: 12.5,
-		marginTop: 4
-	}}>{query.priceNotice || "Цена и наличие мест уточняются при переходе к продавцу."}</div>
-    </div>
-    {!loading && visible.length>1 && <div style={{display:"flex",flexWrap:"wrap",padding:"12px 20px 0",gap:6}}>{[["best","Выбор"],["price","Дешевле"],["time","Быстрее"],...(visible.some(r=>r.stopover)?[["stops","Со стоповером"]]:[])].map(([key,title])=><button type="button" key={key} aria-pressed={sort===key} style={chip(sort===key)} onClick={()=>setSort(key)}>{title}</button>)}</div>}
-    <div style={{
-		padding: "16px 20px 8px",
-		display: "flex",
-		flexDirection: "column",
-		gap: 14
-	}}>
-      {loading ? [
-		0,
-		1,
-		2
-	].map((i) => <Skeleton key={i} />) : visible.length ? visible.map((r, i) => <RouteCard query={query} key={r.id} r={r} i={i} liked={isLiked(r)} onLike={onLike} onOpen={() => onOpen(r)} />) : hub&&!ignoreVia&&!matches.length&&routes.length ? <p>Среди найденных рейсов нет подтверждённой пересадки через {hub.hub} на пути туда.</p> : <Empty onEdit={onEdit} />}
-    </div></>}
-  </div>;
+  </button></article>
 }
+const flightNight=r=>r.segments.some(s=>[s.departHM,s.arriveHM].some(x=>x&&parseInt(x,10)<6))||stopsOf(r).some(s=>s.nights>0);
+function Results({query,form,onShift,routes,loading,error,onRetry,onBack,onEdit,onOpen,isLiked,onLike,explore={},view,setView}){
+ const [local,setLocal]=useState({});
+ const prefs=view||local,patch=data=>(setView||setLocal)({...prefs,...data});
+ const trips=prefs.trips??(!!form.via||form.goal==="country");
+ const [filters,show]=useState(false);
+ const dateRef=useRef(null);
+ useEffect(()=>{const el=dateRef.current;if(el)el.scrollLeft=(el.scrollWidth-el.clientWidth)/2},[]);
+ const plans=explore.rows||[],pool=trips?plans:routes;
+ const sort=prefs.sort||"best";
+ const filtered=pool.filter(r=>(!prefs.direct||r.segments.every(s=>!s.transfers&&!s.timingUnverified)&&!r.selfTransfer)
+  &&(!prefs.single||r.bookingLinks?.length===1)
+  &&(!prefs.airport||!stopsOf(r).some(s=>s.change||s.unknown)&&!r.segments.some(s=>s.timingUnverified))
+  &&(!prefs.day||!flightNight(r)&&!r.segments.some(s=>s.timingUnverified))
+  &&(!prefs.max||Math.max(r.durationOut||r.durationMin||0,r.durationRet||0)<=prefs.max*60&&r.durationMin>0)
+  &&(!prefs.avoid||!stopsOf(r).some(s=>s.country===prefs.avoid)&&!r.segments.some(s=>s.timingUnverified)));
+ const sorted=sort==="rest"?[...filtered].sort((a,b)=>b.resortNights-a.resortNights):sort==="more"?[...filtered].sort((a,b)=>new Set(stopsOf(b).map(x=>x.hubCode)).size-new Set(stopsOf(a).map(x=>x.hubCode)).size):orderedRoutes(filtered,sort);
+ const min=Math.min(...pool.map(r=>r.total)),fast=Math.min(...pool.filter(r=>r.durationMin&&!r.segments.some(s=>s.timingUnverified)).map(r=>r.durationMin));
+ const active=["single","airport","day","direct","max","avoid"].filter(k=>prefs[k]).length;
+ const clear=()=>patch({single:false,airport:false,day:false,direct:false,max:0,avoid:""});
+ const ranges=[-3,-2,-1,0,1,2,3].map(n=>[n,shiftSearch(form,n)]).filter(x=>x[1]);
+ const cheapest=Math.min(...routes.map(r=>r.total));
+ return <main className="fl">
+  <header className="fl-heading"><button aria-label="Назад" onClick={onBack}><Icon d={I.chevL} color="currentColor"/></button><div><h1>{query.origin} → {query.destName}</h1><small>{query.datesLabel} · {query.adults||1} взр.{query.children?.length?" · "+query.children.length+" дет.":""}</small></div><button onClick={onEdit}>Изменить</button></header>
+  <div className="fl-scroll fl-dates" ref={dateRef}>{ranges.map(([n,f])=>{
+   const price=n?explore.dates?.[n]:cheapest;
+   return <button key={n} aria-pressed={!n} onClick={()=>n&&onShift(f)}>{flightLabel(localDay(f.dep))}{f.round?" – "+flightLabel(localDay(f.ret)):""}<b>{isFinite(price)&&price>0?rub(price):n?"Проверить":"Выбрано"}</b></button>
+  })}</div>
+  <div className="fl-tabs">{["Билеты","Путешествия"].map((name,i)=><button key={name} aria-pressed={trips===!!i} onClick={()=>patch({trips:!!i,sort:"best",single:false,direct:false,avoid:""})}>{name} <span>{i?plans.length:routes.length}</span></button>)}</div>
+  {explore.pending>0&&<div className="fl-status" role="status"><i/>Ищем остановки · осталось {explore.pending}</div>}
+  {trips&&form.via&&<button className="fl-via" onClick={onEdit}>Туда через {form.via.hub} · изменить</button>}
+  <div className="fl-scroll fl-chips"><button onClick={()=>show(true)}>☷ Фильтры{active?" · "+active:""}</button>
+   {[["best","Лучшие"],["price","Дешевле"],["time","Быстрее"],...(trips?[["more","Больше городов"],...(form.round?[["rest","Дольше на месте"]]:[])]:[])].map(([k,s])=><button key={k} aria-pressed={sort===k} onClick={()=>patch({sort:k})}>{s}</button>)}</div>
+  {trips&&explore.partial&&<small className="fl-warn">Не все цены удалось проверить. <button onClick={onRetry}>Повторить</button></small>}
+  {loading||trips&&explore.pending&&!sorted.length?<><Skeleton/><Skeleton/></>:sorted.length?sorted.map((r,i)=><RouteCard key={r.id} {...{r,query,onOpen,onLike}} liked={isLiked(r)} badge={pool.length<2?"":r.total===min?"Лучшая цена":r.durationMin===fast?"Быстрее всего":i===0&&sort==="best"?"Выбор TripWise":""}/>):<div className="fl-empty">
+   <img alt="" src={journeyArt("tickets")}/><h2>{error?error===401?"Откройте поиск в Telegram":error===429?"Лимит запросов исчерпан":"Нет ответа от поиска":active?"Нет совпадений":trips&&!pilot(form).length?"Маршрут вне подборки":"На эти даты вариантов нет"}</h2>
+   <p>{error?error===401?"Для поиска нужна активная сессия мини-приложения.":"Попробуйте повторить запрос позже.":trips&&!pilot(form).length?"Составные маршруты пока доступны из Москвы по выбранным направлениям.":"Попробуйте соседний день или другой город пересадки."}</p>
+   <button className="fl-primary" onClick={error?onRetry:active?clear:onEdit}>{error?"Повторить":active?"Снять фильтры":"Изменить поиск"}</button>
+  </div>}
+  {trips&&!explore.pending&&explore.more&&<button className="fl-via fl-more" onClick={explore.more}>Проверить ещё · {explore.next.map(flightHubName).join(", ")} →</button>}
+  {!loading&&<small>{query.priceNotice} {explore.stale?"Часть данных из кэша за последний час.":""}</small>}
+  {filters&&<Overlay journey onClose={()=>show(false)}><SheetHead art="tickets" title="Фильтры" onClose={()=>show(false)}/><div className="fl-extra">
+   {[...(!trips?[["direct","Только прямые"],["single","Одна покупка"]]:[]),["airport","Без смены аэропорта"],["day","Без ночных рейсов и пересадок"]].map(([k,s])=><label key={k}><input type="checkbox" checked={!!prefs[k]} onChange={()=>patch({[k]:!prefs[k]})}/>{s}</label>)}
+   <label>В пути в одну сторону<select value={prefs.max||0} onChange={e=>patch({max:+e.target.value})}>{[0,12,18,24,36,48,72].map(v=><option key={v} value={v}>{v?"До "+v+" ч":"Любое время"}</option>)}</select></label>
+   {trips&&<label>Исключить пересадку<select value={prefs.avoid||""} onChange={e=>patch({avoid:e.target.value})}><option value="">Нет</option>{[...new Set(plans.flatMap(r=>stopsOf(r).map(x=>x.country)))].map(c=><option key={c}>{c}</option>)}</select></label>}
+   <small>Если стыковка неизвестна, строгие фильтры её исключат. Багаж уточняйте у продавца.</small>
+   <button className="fl-primary" onClick={()=>show(false)}>Показать · {sorted.length}</button><button onClick={clear}>Сбросить</button>
+  </div></Overlay>}
+ </main>
+}
+
 function Empty({ onEdit, children }) {
 	return children ? <div style={{
 		padding: "12px 0",
@@ -3600,383 +3535,86 @@ function AirlineLogo({ code }) {
 	}} />}
   </div>;
 }
-function Detail({ r, query, onBack, onEdit, liked, onLike, onShare, goHotels, onTakeTrip, inTrip, takeLabel }) {
-	const dur = legDur(r.segments);
-	const segs = r.segments || [];
-	const twoTicketNote = r.selfTransfer ? "Самостоятельная пересадка · отдельные билеты" : r.roundTrip && (r.bookingLinks || []).length > 1 ? "Билеты туда и обратно — раздельные" : null;
-	const outTime = legTimeUnverified(segs.filter(s => s.direction !== "return")) ? "—" : hm(r.roundTrip ? r.durationOut : r.durationMin || dur);
-	const retTime = legTimeUnverified(segs.filter(s => s.direction === "return")) ? "—" : hm(r.durationRet);
-	return <div style={{ animation: "slideIn .18s ease-out" }}>
-    <Header onBack={onBack} onEdit={onEdit} title={`${query.origin} → ${query.destName}`} subtitle={query.datesLabel} /><div role="note" style={{
-		fontSize: 12,
-		color: T.sub,
-		lineHeight: 1.45,
-		margin: "8px 18px"
-	}}>{query.priceNotice || "Цена из прошлых поисков. Итоговая стоимость и наличие — у продавца."}</div>
-    <div style={{ padding: "9px 20px 0" }}>
-      <div style={{
-		position: "relative",
-		borderRadius: 22,
-		overflow: "hidden",
-		height: 150,
-		background: `url("${coverSrc(query)}") center/cover,${GRAD.sunset}`,
-		padding: 16,
-		display: "flex",
-		flexDirection: "column",
-		justifyContent: "flex-end"
-	}}>
-        <div style={{
-		position: "absolute",
-		inset: 0,
-		background: "linear-gradient(transparent,rgba(5,5,20,.7))"
-	}} />
-        <div style={{ position: "relative" }}><div style={{
-		fontFamily: "Sora,sans-serif",
-		fontWeight: 800,
-		fontSize: 22,
-		color: "#fff"
-	}}>{r.stopover ? stopLabel(r.stopover) : r.title || "План путешествия"}</div>{r.stopover && <div style={{
-		background: "linear-gradient(90deg,#48dcdc,#7c5cff)",
-		WebkitBackgroundClip: "text",
-		WebkitTextFillColor: "transparent",
-		fontWeight: 800,
-		fontSize: 20,
-		fontFamily: "Sora,sans-serif"
-	}}>Остановка по пути</div>}</div>
-      </div>
+function Detail({r,query,onBack,onEdit,liked,onLike,onShare,goHotels,onTakeTrip,inTrip,takeLabel}){
+ const [book,showBook]=useState(false),[extras,change]=useState({});
+ const sum=Object.values(extras).reduce((n,v)=>n+(Number(v)||0),0);
+ const links=(r.bookingLinks?.length?r.bookingLinks:(r.segments||[]).filter(s=>s.deepLink).map(s=>({...s,url:s.deepLink}))).filter(l=>/^https:\/\/(?:www\.)?aviasales\.(?:ru|com)\//i.test(l.url));
+ const places=stopsOf(r);
+ const hotel=places.some(x=>x.nights);
+ const charge=r.total+sum;
+ return <main className="fl fl-detail">
+  <header className="fl-heading"><button onClick={onBack} aria-label="Назад"><Icon d={I.chevL} color="currentColor"/></button><div><h1>{query.origin} → {query.destName}</h1><small>{query.datesLabel}</small></div><button onClick={onEdit}>Изменить</button></header>
+  <article className="fl-card">
+    {r.strategy&&<FlightScene {...{r,query}}/>}
+    <div className="fl-content">
+     <div className="fl-between"><div className="fl-price"><b>{rub(r.total)}</b><small>{moneyLabel(query)}</small></div><button aria-label="Поделиться" onClick={()=>onShare(r)}><Icon d={I.share} color="currentColor"/></button><FlightHeart {...{r,onLike,liked}}/></div>
+     <PriceGap r={r}/>
+     {r.selfTransfer&&<p className="fl-warn">Самостоятельные пересадки · {links.length} {plural(links.length,"покупка","покупки","покупок")}. При задержке рейса следующий билет можно потерять.</p>}
+     <small>{query.priceNotice||"Цены из прошлых поисков. Наличие уточняйте у продавца."}</small>
     </div>
-    {}
-    {(() => {
-		const rel = promosForTrip({
-			country: query.destCountry,
-			city: query.destName,
-			depISO: query.depISO,
-			retISO: query.retISO
-		});
-		const bySvc = new Map();
-		for (const p of rel) {
-			const c = bySvc.get(p.serviceId);
-			if (!c || p.discountRub > c.discountRub) bySvc.set(p.serviceId, p);
-		}
-		const chips = [...bySvc.values()];
-		if (!chips.length) return null;
-		return <div style={{
-			margin: "12px 20px 0",
-			background: T.card,
-			border: `1px solid ${T.line}`,
-			borderRadius: 18,
-			padding: "12px 12px 10px"
-		}}>
-        <div style={{
-			display: "flex",
-			alignItems: "center",
-			gap: 8,
-			marginBottom: 10
-		}}>
-          <div style={{
-			width: 26,
-			height: 26,
-			borderRadius: 8,
-			background: T.violet + "22",
-			border: `1px solid ${T.violet}55`,
-			display: "grid",
-			placeItems: "center",
-			fontSize: 13
-		}}>🏷️</div>
-          <span style={{
-			fontSize: 13.5,
-			fontWeight: 800,
-			color: T.text,
-			fontFamily: "Sora,sans-serif"
-		}}>Маршрут нашёлся. Промокоды на жильё тоже.</span>
-        </div>
-        <div className="carousel" style={{
-			display: "flex",
-			gap: 8,
-			overflowX: "auto",
-			paddingBottom: 2
-		}}>
-          {chips.map((p) => <div key={p.serviceId} onClick={() => {
-			trackGoal("hotel_offer_view", {
-				partner: p.serviceId,
-				country: query.destCountry || "",
-				city: query.destName || ""
-			});
-			goHotels(p.serviceId);
-		}} className="press" style={{
-			display: "flex",
-			alignItems: "center",
-			gap: 8,
-			background: "rgba(255,255,255,.05)",
-			border: `1px solid ${T.line}`,
-			borderRadius: 14,
-			padding: "8px 10px",
-			cursor: "pointer",
-			flexShrink: 0
-		}}>
-              <ServiceLogo id={p.serviceId} name={p.service} />
-              <div><div style={{
-			fontSize: 12,
-			fontWeight: 700,
-			color: T.text,
-			whiteSpace: "nowrap"
-		}}>{p.service}</div><div style={{
-			fontSize: 12,
-			fontWeight: 800,
-			color: T.violet,
-			whiteSpace: "nowrap"
-		}}>до {rub(p.discountRub)}</div></div>
-              <Icon d={I.chevR} size={14} color={T.subd} />
-            </div>)}
-        </div>
-      </div>;
-	})()}
-    <div style={{
-		padding: "12px 20px 0",
-		display: "flex",
-		gap: 8,
-		flexWrap: "wrap"
-	}}>
-      {(r.picks || [r.badge]).map((p) => {
-		const l = LABELS[p];
-		return l ? <Badge key={p} label={l.t} color={l.c} icon={l.icon} /> : null;
-	})}
-      {r.priced && r.savings > 0 && <Badge label={`Экономия ${rub(r.savings)}`} color={T.green} />}
-    </div>
-    <div style={{ padding: "14px 20px 0" }}>
-      <div style={{
-		display: "grid",
-		gridTemplateColumns: r.roundTrip ? "repeat(5,1fr)" : "repeat(4,1fr)",
-		gap: r.roundTrip ? 5 : 8,
-		background: T.card,
-		border: `1px solid ${T.line}`,
-		borderRadius: 16,
-		padding: "14px 10px"
-	}}>
-        {(r.roundTrip ? [
-		[rub(r.total), "Билеты"],
-		[outTime, "Туда"],
-		[retTime, "Обратно"],
-		[`${query.adults || 1} взр.${query.children?.length ? " + " + query.children.length + " дет." : ""}`, "Эконом"],
-		[r.transfers ? `${r.transfers}` : "0", "Пересадки"]
-	] : [
-		[rub(r.total), "Билеты"],
-		[outTime, "Туда"],
-		[`${query.adults || 1} взр.${query.children?.length ? " + " + query.children.length + " дет." : ""}`, "Эконом"],
-		[r.transfers ? `${r.transfers}` : "0", "Пересадки"]
-	]).map(([a, b], i) => <div key={i} style={{ textAlign: "center" }}><div style={{
-		fontFamily: "Sora,sans-serif",
-		fontWeight: 800,
-		color: T.text,
-		fontSize: r.roundTrip ? 12 : 13.5
-	}}>{a}</div><div style={{
-		fontSize: r.roundTrip ? 9.5 : 10.5,
-		color: T.subd,
-		marginTop: 2
-	}}>{b}</div></div>)}
-      </div>
-    </div>
-    <div style={{ padding: "12px 20px 0" }}>
-      <div className="press" style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 12,
-		background: T.card,
-		border: `1px solid ${T.line}`,
-		borderRadius: 14,
-		padding: 14,
-		opacity: .75
-	}}>
-        <div style={{
-		width: 22,
-		height: 22,
-		borderRadius: 6,
-		border: `2px solid ${T.subd}`
-	}} />
-        <div style={{ flex: 1 }}><div style={{
-		fontSize: 13.5,
-		color: T.text,
-		fontWeight: 600
-	}}>Добавить багаж на весь маршрут</div><div style={{
-		fontSize: 12,
-		color: T.subd
-	}}>В разработке — данные по багажу появятся позже</div></div>
-      </div>
-    </div>
-    <div style={{ padding: "18px 20px 0" }}>
-      <div style={{
-		display: "flex",
-		alignItems: "baseline",
-		justifyContent: "space-between",
-		marginBottom: 10
-	}}>
-        <div style={{
-		fontFamily: "Sora,sans-serif",
-		fontWeight: 700,
-		color: T.text,
-		fontSize: 16
-	}}>{segs.length > 0 ? "Маршрут по сегментам" : ""}</div>
-        {twoTicketNote && <span style={{
-		fontSize: 12,
-		color: T.cyan,
-		fontWeight: 700
-	}}>{twoTicketNote}</span>}
-      </div>
-      <div style={{
-		display: "flex",
-		flexDirection: "column",
-		gap: 10
-	}}>
-        {r.segments.map((s, i) => {const connection=connectionAfter(r,i), stop=connection?.stop;return <div key={i}>
-          <div style={{
-		background: T.card,
-		border: `1px solid ${T.line}`,
-		borderRadius: 14,
-		padding: 14
-	}}>
-            <div style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 10,
-		marginBottom: 12
-	}}>
-              <AirlineLogo code={s.airline} />
-              <div style={{ flex: 1 }}><div style={{
-		fontSize: 13,
-		fontWeight: 700,
-		color: T.text
-	}}>{airlineName(s.airline) || "Авиакомпания"}</div><div style={{
-		fontSize: 12,
-		color: T.subd
-	}}>{s.flightNumber || (s.mode === "ferry" ? "Паром" : "номер рейса — в билете")}</div></div>
-              {s.mode === "ferry" ? <Badge label="паром" color={T.cyan} /> : r.segments.length === 1 && !s.timingUnverified && (s.transfers || 0) === 0 ? <Badge label="Прямой рейс" color={T.green} /> : r.segments.length === 1 ? null : <Badge label={`Рейс ${i + 1}`} color={T.violet} />}
-            </div>
-            <div style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 10
-	}}>
-              <div><div style={{
-		fontFamily: "Sora,sans-serif",
-		fontWeight: 800,
-		color: T.text,
-		fontSize: 16
-	}}>{depOf(s)}</div><div style={{
-		fontSize: 12,
-		color: T.subd
-	}}>{s.fromCode}</div></div>
-              <div style={{
-		flex: 1,
-		textAlign: "center",
-		fontSize: 12,
-		color: T.subd
-	}}>{legTimeUnverified([s]) ? "Время — у продавца" : hm(s.durationMin || 0)}<div style={{
-		height: 1,
-		background: T.line,
-		margin: "5px 0"
-	}} />{(s.transfers || 0) > 0 ? `${s.transfers} ${s.transfers === 1 ? "пересадка" : "пересадки"}` : s.timingUnverified ? "уточните пересадки" : "прямой"}</div>
-              <div style={{ textAlign: "right" }}><div style={{
-		fontFamily: "Sora,sans-serif",
-		fontWeight: 800,
-		color: T.text,
-		fontSize: 16
-	}}>{arrOf(s)}{s.arriveLocalDate && s.arriveLocalDate !== s.departISO?.slice(0,10) && <small style={{display:"block",fontSize:12,color:T.cyan}}>{fmtShort(parseDay(s.arriveLocalDate))}</small>}</div><div style={{
-		fontSize: 12,
-		color: T.subd
-	}}>{s.toCode}</div></div>
-              {s.priceLive || s.priceEstimate ? <a onClick={() => trackGoal("flight_partner_click", {
-		partner: "aviasales",
-		from: s.fromCode,
-		to: s.toCode,
-		price: r.total || 0
-	})} href={s.deepLink || ((r.bookingLinks || []).find((l) => l.from === s.fromCode && l.to === s.toCode) || {}).url || undefined} target="_blank" rel="noreferrer" className="press" style={{ textDecoration: "none" }}><div style={{
-		background: GRAD.cta,
-		borderRadius: 12,
-		padding: "8px 12px",
-		color: "#fff",
-		fontWeight: 800,
-		fontSize: 13,
-		whiteSpace: "nowrap"
-	}}>{rub(s.priceLive || s.priceEstimate)}</div></a> : null}
-            </div>
-          </div>
-          {connection && !stop && <p style={{fontSize:13,color:T.sub}}>Пересадка в {s.toCode} · ожидание {hm(connection.wait)}</p>}
-          {stop && <div style={{
-		background: T.card2,
-		border: `1px solid ${T.violet}33`,
-		borderRadius: 14,
-		padding: 12,
-		marginTop: 10
-	}}>
-              <div style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 8
-	}}><Icon d={I.moon} size={16} color={T.violet} /><span style={{
-		fontSize: 13,
-		fontWeight: 700,
-		color: T.text
-	}}>{stopoverText(stop)}</span></div>
-              <div style={{
-		fontSize: 12,
-		color: T.subd,
-		marginTop: 6
-	}}>{stop.kind === "layover" ? "Можно рассмотреть выход в город. Проверьте условия въезда, багаж и запас на возврат." : "Жильё можно подобрать отдельно."}</div>
-              {stopoverNeedsHotel(stop) && <div onClick={() => goHotels(null)} className="press" style={{
-		marginTop: 10,
-		textAlign: "center",
-		background: T.violet + "22",
-		border: `1px solid ${T.violet}55`,
-		borderRadius: 10,
-		padding: 8,
-		color: T.violet,
-		fontSize: 12,
-		fontWeight: 700,
-		cursor: "pointer"
-	}}>Посмотреть варианты</div>}
-            </div>}
-        </div>})}
-      </div>
-      {(() => {
-		const notes = (r.notes || []).filter((n) => !/раздельны|отдельных билета|два отдельных|один билет туда-обратно/i.test(n));
-		return notes.length > 0 ? <div style={{
-			marginTop: 10,
-			display: "flex",
-			gap: 6,
-			flexWrap: "wrap"
-		}}>{notes.map((n, i) => <Badge key={i} label={n} color={T.cyan} />)}</div> : null;
-	})()}
-    </div>
-    {(r.agent || r.segments && r.segments.length === 0) && r.bookingLinks && r.bookingLinks.length > 0 && <div style={{ padding: "12px 20px 0" }}>
-        <a href={r.bookingLinks[0].url} target="_blank" rel="noreferrer" style={{ textDecoration: "none" }}><Btn>Купить билет туда-обратно · {rub(r.total)}</Btn></a>
-      </div>}
-    <div style={{
-		padding: "16px 20px 8px",
-		display: "flex",
-		gap: 10
-	}}>
-      <Btn style={{ flex: 1 }} onClick={() => onTakeTrip(r)}>{inTrip ? "Открыть поездку" : takeLabel || "✈ Взять в поездку"}</Btn>
-      <div onClick={() => onShare(r)} className="press" style={{
-		width: 52,
-		borderRadius: 16,
-		border: `1px solid ${T.line}`,
-		display: "grid",
-		placeItems: "center",
-		background: T.card,
-		cursor: "pointer"
-	}}><Icon d={I.share} size={19} color={T.subd} /></div>
-      <div onClick={() => onLike(r)} className="press" style={{
-		width: 52,
-		borderRadius: 16,
-		border: `1px solid ${T.line}`,
-		display: "grid",
-		placeItems: "center",
-		background: T.card,
-		cursor: "pointer"
-	}}><Icon d={I.heart} size={20} color={liked ? T.pink : T.subd} /></div>
-    </div>
-  </div>;
+  </article>
+  {[false,...(r.roundTrip?[true]:[])].map(back=>{
+   const legs=legsOf(r,back);
+   const stop=r[back?"return":"outbound"]?.stopover||(!r.roundTrip&&r.stopover);
+   const dur=back?r.durationRet:r.durationOut||(!r.roundTrip&&r.durationMin);
+   return <section className="fl-card fl-content" key={String(back)}>
+    <div className="fl-between"><h2>{back?"Обратно":"Туда"}</h2><span>{dur>0?hm(dur)+" в пути":""}</span></div>
+    {legs.map((s,i)=>{
+      const prev=legs[i-1],wait=s.connectMin||stop?.waitMin,hub=stop?.hubCode||s.fromCode;
+      const first=s.fromName&&s.fromName!==s.fromCode?s.fromName:flightHubName(s.fromCode);
+      const last=s.toName&&s.toName!==s.toCode?s.toName:flightHubName(s.toCode);
+      const local=stop&&i===1?stop:null;
+      return <React.Fragment key={i}>
+       {!!prev&&<aside className="fl-halt">
+        <FlightArt code={hub}/><small>{back?"Обратно":"Туда"} · {local?.country||"Пересадка"}</small>
+        <h2>{local?.city||flightHubName(hub)}</h2><strong>{wait?hm(wait):"Уточните время"}{local?.nights?" · "+local.nights+" "+plural(local.nights,"ночь","ночи","ночей"):""}</strong>
+        {(local?.change||local?.unknown||prev.toCode!==s.fromCode)&&<p className="fl-warn">{local?.unknown?"Аэропорты не подтверждены. Возможен переезд.":"Смена аэропорта · "+prev.toCode+" → "+s.fromCode}</p>}
+        {local&&<details><summary>Время в городе и прогулка</summary>
+          <p>{wait>360?"Ориентир до "+hm(wait-360)+" в городе. Заложили 6 ч на дорогу, контроль и регистрацию.":"Лучше остаться в аэропорту."}</p>
+          {wait>=720&&cities[hub]?.[2]&&<p>Идеи для прогулки · {cities[hub][2]}</p>}
+          <p>Перед выходом проверьте условия въезда по своему паспорту, багаж и время обратной дороги.</p>
+          {!!local.nights&&<button className="fl-via" onClick={()=>goHotels(null)}>Подобрать жильё →</button>}
+        </details>}
+       </aside>}
+       <div className="fl-leg">
+        <b>{depOf(s)} · {i===0?(back?query.destName:query.origin):local?.city||first}</b>
+        <small>{flightLabel(s.departISO)} · {s.fromCode}{s.ticket?" · Билет "+s.ticket:""}</small>
+        <div>{[s.flightNumber||s.airline||"Перелёт",s.durationMin?hm(s.durationMin):""].filter(Boolean).join(" · ")}</div>
+        {(s.transfers>0||s.timingUnverified)&&<p className="fl-warn">{s.transfers>0?s.transfers+" "+plural(s.transfers,"пересадка","пересадки","пересадок"):"Пересадки не уточнены"} · подробности у продавца</p>}
+        <b>{arrOf(s)} · {i===legs.length-1?(back?query.origin:query.destName):stop?.city||last}</b>
+        <small>{s.arriveLocalDate?flightLabel(s.arriveLocalDate)+" · ":"Время уточняется · "}{s.toCode}</small>
+       </div>
+      </React.Fragment>
+    })}
+   </section>
+  })}
+  <details className="fl-card fl-content"><summary>Дополнительные расходы</summary><div className="fl-extra">
+   <small>Введите свои оценки в рублях за всех пассажиров. Эти суммы не входят в цену билетов.</small>
+   {["Багаж","Трансферы","Ночёвки"].map(k=><label key={k}>{k}<input type="text" placeholder="0 ₽" inputMode="numeric" value={extras[k]||""} onChange={e=>change({...extras,[k]:e.target.value.replace(/[^0-9]/g,"").slice(0,7)})}/></label>)}
+   <strong>С расходами · {rub(charge)}</strong>
+   {r.baseTotal>0&&<small>Обычный перелёт без доплат · {rub(r.baseTotal)}</small>}
+  </div></details>
+  <button className="fl-via" onClick={()=>goHotels(null)}>{hotel?"Жильё и скидки на отели":"Подобрать отель"} →</button>
+  <div className="fl-dock">
+   <button className="fl-primary" onClick={()=>showBook(true)}>К билетам · {rub(r.total)}</button>
+   <button onClick={()=>onTakeTrip(r)}>{inTrip?"Открыть поездку":takeLabel||"＋ В поездку"}</button>
+  </div>
+  {book&&<Overlay journey onClose={()=>showBook(false)}><SheetHead title="Покупка билетов" art="tickets" onClose={()=>showBook(false)}/>
+   <div className="fl fl-buy"><p>{links.length>1?"Сначала проверьте наличие и цены всех билетов. Затем оплатите каждый отдельно.":"Проверьте актуальную цену и условия тарифа у продавца."}</p>
+   <small>Ссылка может открыть новый поиск. Сверьте даты, рейсы, аэропорты и пассажиров{query.children?.length?", добавьте детей":""}.</small>
+   {links.map((l,i)=>{
+    const s=r.segments?.[l.indices?.[0]??i];const amount=l.total||s?.priceLive||(links.length===1?r.total:0);
+    const round=l.returnISO||r.agent&&r.roundTrip;
+    const label=[l.from||s?.fromCode,round?"⇄":"→",l.to||s?.toCode].join(" ");
+    return <a className="fl-card fl-content" key={i} href={l.url} target="_blank" rel="noopener noreferrer"><b>{i+1}. {label}</b>
+    <small>{flightLabel(l.departISO||s?.departISO)}{round?" — "+flightLabel(l.returnISO||r.segments.at(-1)?.departISO):""}{round?" · туда и обратно":""}</small>
+    <div className="fl-link">{amount?rub(amount):"Уточнить цену"}<span>К продавцу ↗</span></div></a>
+   })}{!links.length&&<p>Ссылка недоступна. Обновите поиск.</p>}
+   <b>За билеты · {rub(r.total)}</b></div>
+  </Overlay>}
+ </main>
 }
+
 function NotifyToggle({ label, sub, icon, on, onToggle }) {
 	return <div onClick={onToggle} className="press" style={{
 		display: "flex",
@@ -8668,6 +8306,13 @@ function Slot(){
 const stopKinds={main:"Цель поездки",visit:"Остановка",stop:"Стоповер",transit:"Транзит без выхода"};
 const mainStop=t=>({id:"main",kind:"main",city:t.dcName||t.country||"",country:t.country||"",from:"",to:""});
 function searchStops(r,city,country){
+  if(r.strategy&&city&&country){
+    const out=r.outbound.stopover,back=r.return?.stopover;
+    const stop=(x,id)=>({id,kind:"stop",city:x.city,country:x.country,from:x.from,to:x.to});
+    return {stopsV1:[...(out?[stop(out,"via-out")]:[]),
+      {...mainStop({dcName:city,country}),...(r.roundTrip?{from:r.outbound.segments.at(-1).arriveLocalDate,to:r.return.segments[0].departISO.slice(0,10)}:{})},
+      ...(back?[stop(back,"via-back")]:[])]};
+  }
   const stop=r.outbound?.stopover||r.stopover;
   if(!stop||stop.kind==="layover"||!city||!country)return {};
   const airport=AIRPORTS.find(a=>a.code===stop.hubCode||a.city===stop.city);
@@ -11039,7 +10684,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 	}}>{t.route.codes || "Выбранный маршрут"}</div>
     {routeSegs.map((leg,i)=><div className="jr-leg" key={i}>
        <b>{[leg.fromCode,leg.toCode].filter(Boolean).join(" → ")}</b>
-       <small>{[prettyFlightNumber(leg.flightNumber),fmtShort(parseDay(leg.departISO?.slice(0,10)||leg.date)),leg.departTime||leg.departHM||leg.departISO?.slice(11,16)].filter(Boolean).join(" · ")}</small>
+       <small>{[leg.ticket?"Билет "+leg.ticket:"",prettyFlightNumber(leg.flightNumber),fmtShort(parseDay(leg.departISO?.slice(0,10)||leg.date)),leg.departTime||leg.departHM||leg.departISO?.slice(11,16)].filter(Boolean).join(" · ")}</small>
     </div>)}<button className="tw-buy" aria-pressed={tickets.routeDone} onClick={()=>upd(x=>({...x,checks:{...x.checks,routeBought:!tickets.routeDone,tickets:!tickets.routeDone}}))}>{tickets.routeDone?"✓ Билеты куплены":"Отметить купленными"}</button><div style={{
 		display: "flex",
 		gap: 10,
@@ -15919,6 +15564,9 @@ function App() {
 		datesLabel: ""
 	});
 	const [routes, setRoutes] = useState([]);
+  const [explore,setExplore]=useState({}),[flightView,setFlightView]=useState({});
+  const plannerJob=useRef(null);
+  useEffect(()=>()=>plannerJob.current?.abort(),[]);
 	const submittedForm=useRef(null);
 	const [loading, setLoading] = useState(false);
 	const [selected, setSelected] = useState(null);
@@ -16050,7 +15698,7 @@ function App() {
 						round: !!d.dt,
 						dep: parseDay(d.df),
 						ret: parseDay(d.dt),
-						adults: d.a || 1,
+						adults: d.a || 1,via:cities[d.via]?{code:d.via,hub:flightHubName(d.via)}:null,stay:["short","day","long"].includes(d.stay)?d.stay:"any",
 						children: Array.isArray(d.ch) ? d.ch : []
 					};
 					setForm(f);
@@ -16069,7 +15717,8 @@ function App() {
 	const top = stack[stack.length - 1];
 	const datesLabel = (f) => f.dep ? f.round && f.ret ? `${fmtShort(f.dep)} — ${fmtShort(f.ret)}` : fmtShort(f.dep) : "";
 	const runSearch = async (f) => {
-		const ff = f || form;
+		const ff = {...(f||form)};
+    if(!pilot(ff).length){ff.via=null;ff.goal="best"}
 		openedFromSaved.current = false;
 		if (!ff.origin || !ff.dest || !ff.dep || ff.round && !ff.ret || ff.round && ff.ret < ff.dep) {
 			setSheet(true);
@@ -16112,9 +15761,12 @@ function App() {
 		setTab("routes");
 		setStack(["results"]);
 		setLoading(true);
-		setSearchError(false);
+    plannerJob.current?.abort();
+    const job=new AbortController();plannerJob.current=job;
+    setRoutes([]);setExplore({});setFlightView({trips:!!ff.via||ff.goal==="country",sort:["price","time"].includes(ff.goal)?ff.goal:"best"});
+    setSearchError(false);
 		const recForm = {
-			goal: ff.goal, via: ff.via,
+			goal: ff.goal, via: ff.via, stay:ff.stay, noChange:ff.noChange,noSplit:ff.noSplit,minimum:ff.minimum,sameHub:ff.sameHub,
             origin: ff.origin,
 			dest: ff.dest,
 			round: ff.round,
@@ -16130,7 +15782,7 @@ function App() {
 		}, ...p.filter((x) => x.name !== `${nq.origin} — ${nq.destName}`)].slice(0, 7));
 		const seq = ++searchSequence.current;
 		try {
-			const res = await apiSearch({
+			const request = {planner:1,stay:ff.stay||"any",
 				origin: ff.origin.city,
 				originCode: ff.origin.code,
 				destinationId: ff.dest.destId || undefined,
@@ -16145,9 +15797,10 @@ function App() {
 					adults: ff.adults,
 					children: ff.children || []
 				}
-			});
-			if (seq !== searchSequence.current) return;
-			trackGoal("flight_results",{count:res.routes.length, hasStop:res.routes.some(r=>r.stopover)});
+			};
+      const res=await apiSearch(request,job.signal);
+      if(seq!==searchSequence.current)return;
+      trackGoal("flight_results",{count:res.routes.length, hasStop:res.routes.some(r=>r.stopover)});
 			setRoutes(res.routes);
             const fare=previousFare(res.routes,ff,AIRPORTS);
             if(fare){
@@ -16155,17 +15808,48 @@ function App() {
               setRecent(items=>items.map(x=>x.form===recForm?{...x,fare,at}:x));
             }
 			if (res.priceNotice) setQuery(q => ({ ...q, priceNotice: res.priceNotice }));
-			if (pendingOpenId.current) {
-				const match = res.routes.find((x) => x.id === pendingOpenId.current);
-				pendingOpenId.current = null;
-				if (match) {
-					setSelected(match);
-					setStack(["results", "detail"]);
-				}
-			}
+			const reveal=rows=>{
+        const match=pendingOpenId.current&&rows.find(x=>x.id===pendingOpenId.current);
+        if(match){pendingOpenId.current=null;setSelected(match);setStack(["results","detail"])}
+      };
+      reveal(res.routes);
+      setLoading(false);
+      if(res.version===1){
+        const allHubs=pilot(ff);
+        const hubs=allHubs.slice(0,ff.sameHub&&ff.via?1:3);
+        const extra=ff.sameHub&&ff.via?[]:allHubs.slice(hubs.length);
+        let feeds=[],dates={},partial=false,stale=false,rows=[],pending=hubs.length;
+        const more=async()=>{
+          if(pending||!extra.length||job.signal.aborted||seq!==searchSequence.current)return;
+          const next=extra.splice(0,2);pending=next.length;update();
+          for(const h of next)await phase(h);
+        };
+        const update=()=>{if(seq===searchSequence.current&&!job.signal.aborted)setExplore({pending,partial,dates,stale,rows,more:extra.length?more:null,next:extra.slice(0,2)})};
+        update();
+        const phase=async plannerHub=>{
+          if(seq!==searchSequence.current||job.signal.aborted)return;
+          try{
+            const data=await apiSearch({...request,plannerHub},job.signal);
+            if(seq!==searchSequence.current||job.signal.aborted)return;
+            stale||=!!data.stale;
+            if(plannerHub==="calendar")dates=data.dates||{};
+            else if(data.hub===plannerHub){
+              partial||=!!data.partial;
+              feeds.push(data);rows=assemble(ff,res.routes,feeds,res.singleLegs);
+              reveal(rows);
+            }else partial=true;
+          }catch{if(plannerHub!=="calendar")partial=true}
+          finally{if(plannerHub!=="calendar")pending--;update()}
+        };
+        await Promise.all([phase("calendar"),(async()=>{for(const h of hubs)await phase(h)})()]);
+        if(seq===searchSequence.current){
+          pendingOpenId.current=null;
+          if(rows.length)trackGoal("planned_routes",{count:rows.length});
+        }
+      }
 		} catch (error) {
 			if (seq !== searchSequence.current) return;
-			setSearchError(true);
+			setSearchError(error.status||true);
 			setRoutes([]);
 		}
 		if (seq === searchSequence.current) setLoading(false);
@@ -16471,7 +16155,7 @@ function App() {
 	const routeForTrip = (r) => ({
 		...r,
 		rid: r.id || r.rid || "",
-		searchAdults:lastSearchRef.current?.a||1, searchChildren:lastSearchRef.current?.ch||[],
+		searchReturn:lastSearchRef.current?.dt||"",searchAdults:lastSearchRef.current?.a||1, searchChildren:lastSearchRef.current?.ch||[],
 		total: r.total,
 		codes: tripCodes(r),
 		stopover: r.stopover ? { ...r.stopover } : null
@@ -16489,7 +16173,11 @@ function App() {
 			setToast("Вылет позже окончания поездки. Проверьте даты.");
 			return false;
 		}
-		const changes=routeChanges(current,search);
+		const changes=routeChanges(current,{...search,dt:r.roundTrip&&r.endDate||search.dt});
+    if(!r.strategy&&stopError(itinerary(current),search.df,search.dt||current.dt)){
+      setToast("Проверьте даты остановок в настройках поездки");return false;
+    }
+    if(itinerary(current).length&&r.strategy)changes.push("остановки из текущего маршрута");
 		if (!confirmed && changes.length) {
 			setReplaceRoute({r,id,changes,title:current.title});
 			return false;
@@ -16505,14 +16193,14 @@ function App() {
 			destinationCountry: query.destCountry || x.destinationCountry || x.country,
 			originCountry: submittedForm.current?.origin?.country || x.originCountry || profile.homeCountry || "",
 			df: lastSearchRef.current && lastSearchRef.current.df || x.df,
-			dt: lastSearchRef.current && lastSearchRef.current.dt || x.dt,
+			dt: r.roundTrip&&r.endDate || lastSearchRef.current && lastSearchRef.current.dt || x.dt,
 			blocksOn: {
 				...tripBlocks(x),
 				tickets: true
 			},
 			checks: {
 				...x.checks || {},
-				...(!itinerary(x).length?searchStops(r,query.destName||x.dcName,query.destCountry||x.country):{}),
+				...(r.strategy||!itinerary(x).length?searchStops(r,query.destName||x.dcName,query.destCountry||x.country):{}),
                 routeBought: false, tickets: false
 			}
 		}));
@@ -16557,7 +16245,7 @@ function App() {
 			originCountry: form.origin && form.origin.country || profile.homeCountry || "",
 			domestic: !!((form.origin && form.origin.country || profile.homeCountry) && query.destCountry && String(form.origin && form.origin.country || profile.homeCountry).toLowerCase() === String(query.destCountry).toLowerCase()),
 			df: ls.df || "",
-			dt: ls.dt || "",
+			dt: r.roundTrip&&r.endDate || ls.dt || "",
 			adults: ls.a || 1,
 			route: routeForTrip(r),
 			blocksOn: {
@@ -16624,7 +16312,7 @@ function App() {
 		const a = byDest(id);
 		setForm((f) => ({
 			...f,
-			goal, via: f.origin?.code===via?.code ? null : via,
+			goal, noSplit:false,via: f.origin?.code===via?.code ? null : via,
             dest: a
 		}));
 		setSheet(true);
@@ -16741,7 +16429,7 @@ function App() {
 			};
 			if (ls.oc && ls.dc && ls.df) weblink = `https://t.me/TripWiseAI_bot/app?startapp=${b64urlEnc(JSON.stringify({
 				...ls,
-				id: r.id
+				id: r.id,via:r.outbound?.stopover?.hubCode,stay:submittedForm.current?.stay
 			}))}`;
 		} catch (e) {}
 		const text = `${query.origin} → ${query.destName} за ${rub(r.total)} — нашёл в TripWiseAI ✈️`;
@@ -16831,14 +16519,14 @@ function App() {
 			setStack([]);
 		}} onTakeTrip={askTakeTrip} takeLabel={flow && flow.kind === "tickets" && scopedTrip ? `Добавить в ${scopedTrip.title}` : null} inTrip={!!(selected && trips.some(t=>tripMatchesRoute(t,selected,lastSearchRef.current)))} />;
 		else if (top === "results") {
-			main = <Results key={searchSequence.current} query={query} form={submittedForm.current || form} onShift={next=>{
+			main = <Results explore={explore} view={flightView} setView={setFlightView} key={searchSequence.current} query={query} form={submittedForm.current || form} onShift={next=>{
         setForm(next);
         trackGoal("flight_dates_shifted",{direction:localDay(next.dep)<query.depISO?"earlier":"later"});
         runSearch(next);
       }} routes={routes} loading={loading} error={searchError} onRetry={() => runSearch(submittedForm.current || form)} onEdit={() => {
 				if(submittedForm.current) setForm(submittedForm.current);
 				setSheet(true);
-			}} onBack={() => flow && flow.tripId ? returnTripFlow(flow.section || "tickets") : setStack([])} onOpen={(r) => {
+			}} onBack={() => {plannerJob.current?.abort();flow && flow.tripId ? returnTripFlow(flow.section || "tickets") : setStack([])}} onOpen={(r) => {
 				setSelected(r);
 				setStack(["results", "detail"]);
 			}} isLiked={isLiked} onLike={likeRoute} />;
@@ -16934,7 +16622,7 @@ input:not([type=checkbox]):not([type=radio]),textarea,select{min-width:0;max-wid
       input::placeholder{color:${T.subd}}
       input,select,textarea{font-size:16px}
       html,body,#root{width:100%;max-width:100%;margin:0;overflow-x:hidden}
-      html,body{touch-action:pan-y;background:#0a0a18;overscroll-behavior-x:none}
+      html,body{touch-action:auto;background:#0a0a18;overscroll-behavior-x:none}
       img,svg,video,canvas{max-width:100%}
       button,input,select,textarea{max-width:100%}
       .app-root{height:100vh;height:100dvh;min-width:0;overflow-x:hidden}
@@ -16963,13 +16651,13 @@ input:not([type=checkbox]):not([type=radio]),textarea,select{min-width:0;max-wid
 		zIndex: 30,
 		pointerEvents: "none"
 	}}><Logo home={tab === "home" || tab === "routes"} /></div>
-      <div style={{
+      <div key={top==="detail"?"flight-details":top==="results"?"results"+searchSequence.current:"main"} style={{
 		flex: 1,
 		overflowY: "auto",
 		overscrollBehavior: "contain",
 		background: "transparent",
 		paddingTop: 10,
-		paddingBottom: top === "trip" ? 150 : flow && flow.tripId ? 28 : 108
+		paddingBottom: top==="detail"? "env(safe-area-inset-bottom)" : top === "trip" ? 150 : flow && flow.tripId ? 28 : 108
 	}}>{main}{tab === "profile" && <LegacyRestore onRestore={async (data) => {
 		if (data.profile && typeof data.profile === "object" && !Array.isArray(data.profile) && !(await saveProfile(data.profile)).ok) return false;
 		if (typeof data.name === "string") {
@@ -16980,7 +16668,7 @@ input:not([type=checkbox]):not([type=radio]),textarea,select{min-width:0;max-wid
 		setToast("Данные восстановлены; черновики отправлены на синхронизацию");
 		return true;
 	}} />}</div>
-      {!kb && (top !== "trip" || tab !== "routes") && !(flow && flow.tripId && tab === "routes") && <BottomNav tab={tab} setTab={(k) => {
+      {!kb && top!=="detail" && (top !== "trip" || tab !== "routes") && !(flow && flow.tripId && tab === "routes") && <BottomNav tab={tab} setTab={(k) => {
 		setFlow(null);
 		if (k === tab && (k === "routes" || k === "profile" || k === "hotels" || k === "docs")) setStack([]);
 		if (k === "routes" && tab === "routes") setStack([]);
