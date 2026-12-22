@@ -10,7 +10,7 @@ import {connectionAfter} from "./lib/connection-view.js";
 
 import {tripDocCompletion, tripPhase, calculateReadiness, tripBlocks, lodgingGap, stopoverNeedsHotel, pendingTasks} from "./domain/readiness.js";
 import {isReferralUrl, promoPlace, matchHotelPromos} from "./domain/promos.js";
-import {coverKey,coverSrc, connectionRisk, orderedRoutes, shiftSearch} from "./domain/travel-view.js";
+import {coverKey,coverSrc, connectionRisk, orderedRoutes, shiftSearch, opaqueLeg, incompleteFare, withinFlightLimit, ticketRows} from "./domain/travel-view.js";
 //#region TripWiseAI-v7-release/frontend/src/domain/recovery.js
 const _jEq = (a, b) => {
 	try {
@@ -3360,7 +3360,7 @@ function FlightOptions({form,setForm}){
 function FlightLine({r,back=false}){
  const legs=legsOf(r,back),a=legs[0],b=legs.at(-1);
  if(!a)return null;
- const d=back?r.durationRet:r.durationOut||r.outbound?.durationMin||(!r.roundTrip?r.durationMin:0);
+ const d=legs.some(opaqueLeg)?null:back?r.durationRet:r.durationOut||r.outbound?.durationMin||(!r.roundTrip?r.durationMin:0);
  const n=legs.reduce((sum,s)=>sum+Number(s.transfers||0),legs.length-1);
  const unknown=legs.some(s=>s.transferCountKnown===false||s.timingUnverified&&!s.transfers);
  const count=unknown?"Пересадки уточняются":n?n+" "+plural(n,"пересадка","пересадки","пересадок"):"Прямой";
@@ -3368,9 +3368,9 @@ function FlightLine({r,back=false}){
  const known=r[back?"return":"outbound"]?.stopover||(!back&&!r.roundTrip&&r.stopover);
  return <div className="fl-flight">
   <div><b>{depOf(a)}</b><small>{a.fromCode} · {flightLabel(a.departISO)}</small></div>
-  <div>{d>0?hm(d):"Время у продавца"}<i>{Array.from({length:Math.min(n,4)},(_,i)=><em key={i}/>)}</i><span>{known?known.city+" · "+hm(known.waitMin):count}</span></div>
+  <div>{d>0?hm(d):"Время неизвестно"}<i>{Array.from({length:Math.min(n,4)},(_,i)=><em key={i}/>)}</i><span>{known?known.city+" · "+hm(known.waitMin):count}</span></div>
   <div><b>{arrOf(b)}{plus>0&&<sup>+{plus}</sup>}</b><small>{b.toCode}{b.arriveLocalDate?" · "+flightLabel(b.arriveLocalDate):""}</small></div>
-  {n>0&&!known&&<small className="fl-unknown">{legs.length>1?legs.slice(1).map(s=>flightHubName(s.fromCode)+(s.connectMin?" · "+hm(s.connectMin):"")).join(" / "):"Город и время пересадки — у продавца"}</small>}
+  {n>0&&!known&&<small className="fl-unknown">{legs.length>1?legs.slice(1).map(s=>flightHubName(s.fromCode)+(s.connectMin?" · "+hm(s.connectMin):"")).join(" / "):"Нет данных о городах и времени ожидания. Проверьте маршрут в Aviasales."}</small>}
  </div>
 }
 function FlightHeart({onLike,liked,r}){
@@ -3386,8 +3386,8 @@ function PriceGap({r}){
  if(!r.baseTotal)return null;
  return <small className={r.savings>0?"fl-green":""}>{r.savings===0?"Как обычный перелёт":rub(Math.abs(r.savings))+(r.savings>0?" дешевле":" дороже")+" обычного варианта"} · только билеты</small>
 }
-function RouteCard({query,r,onOpen,liked,onLike,badge}){
- const adventure=!!r.strategy;
+function RouteCard({query,r,onOpen,liked,onLike,badge,compact=false}){
+ const adventure=!!r.strategy&&!compact;
  const stops=stopsOf(r);
  const countries=[...new Set([r.outbound?.stopover?.country,query.destCountry,r.return?.stopover?.country].filter(Boolean))];
  const links=r.bookingLinks?.length||1;
@@ -3406,6 +3406,7 @@ function RouteCard({query,r,onOpen,liked,onLike,badge}){
    </div></>:<div className="fl-content">
      {price}<div className="fl-carriers">{[...new Set(r.segments.map(s=>s.airline).filter(Boolean))].join(" · ")}{badge&&<span className="fl-tag">{badge}</span>}</div>
      <FlightLine r={r}/>{r.roundTrip&&<FlightLine r={r} back/>}
+     {r.strategy&&<small className="fl-warn">Самостоятельная пересадка{stops.some(s=>s.change)?" · смена аэропорта":stops.some(s=>s.unknown)?" · проверьте аэропорты":""}</small>}
      <div className="fl-link"><span>{r.agent?"Туда и обратно":links>1?"Отдельные билеты":"В одну сторону"}</span><span>Подробнее ›</span></div>
     </div>}
   </button></article>
@@ -3418,16 +3419,18 @@ function Results({query,form,onShift,routes,loading,error,onRetry,onBack,onEdit,
  const [filters,show]=useState(false);
  const dateRef=useRef(null);
  useEffect(()=>{const el=dateRef.current;if(el)el.scrollLeft=(el.scrollWidth-el.clientWidth)/2},[]);
- const plans=explore.rows||[],pool=trips?plans:routes;
+ const plans=explore.rows||[],tickets=ticketRows(routes,plans),pool=trips?plans:tickets;
  const sort=prefs.sort||"best";
  const filtered=pool.filter(r=>(!prefs.direct||r.segments.every(s=>!s.transfers&&!s.timingUnverified)&&!r.selfTransfer)
   &&(!prefs.single||r.bookingLinks?.length===1)
   &&(!prefs.airport||!stopsOf(r).some(s=>s.change||s.unknown)&&!r.segments.some(s=>s.timingUnverified))
   &&(!prefs.day||!flightNight(r)&&!r.segments.some(s=>s.timingUnverified))
-  &&(!prefs.max||Math.max(r.durationOut||r.durationMin||0,r.durationRet||0)<=prefs.max*60&&r.durationMin>0)
+  &&withinFlightLimit(r,prefs.max)
   &&(!prefs.avoid||!stopsOf(r).some(s=>s.country===prefs.avoid)&&!r.segments.some(s=>s.timingUnverified)));
- const sorted=sort==="rest"?[...filtered].sort((a,b)=>b.resortNights-a.resortNights):sort==="more"?[...filtered].sort((a,b)=>new Set(stopsOf(b).map(x=>x.hubCode)).size-new Set(stopsOf(a).map(x=>x.hubCode)).size):orderedRoutes(filtered,sort);
- const min=Math.min(...pool.map(r=>r.total)),fast=Math.min(...pool.filter(r=>r.durationMin&&!r.segments.some(s=>s.timingUnverified)).map(r=>r.durationMin));
+ const partialRows=filtered.filter(incompleteFare);
+ const ranked=filtered.filter(r=>!incompleteFare(r));
+ const sorted=sort==="rest"?[...ranked].sort((a,b)=>b.resortNights-a.resortNights):sort==="more"?[...ranked].sort((a,b)=>new Set(stopsOf(b).map(x=>x.hubCode)).size-new Set(stopsOf(a).map(x=>x.hubCode)).size):orderedRoutes(ranked,sort);
+ const min=Math.min(...ranked.map(r=>r.total)),fast=Math.min(...ranked.map(r=>r.durationMin));
  const active=["single","airport","day","direct","max","avoid"].filter(k=>prefs[k]).length;
  const clear=()=>patch({single:false,airport:false,day:false,direct:false,max:0,avoid:""});
  const ranges=[-3,-2,-1,0,1,2,3].map(n=>[n,shiftSearch(form,n)]).filter(x=>x[1]);
@@ -3438,18 +3441,23 @@ function Results({query,form,onShift,routes,loading,error,onRetry,onBack,onEdit,
    const price=n?explore.dates?.[n]:cheapest;
    return <button key={n} aria-pressed={!n} onClick={()=>n&&onShift(f)}>{flightLabel(localDay(f.dep))}{f.round?" – "+flightLabel(localDay(f.ret)):""}<b>{isFinite(price)&&price>0?rub(price):n?"Проверить":"Выбрано"}</b></button>
   })}</div>
-  <div className="fl-tabs">{["Билеты","Путешествия"].map((name,i)=><button key={name} aria-pressed={trips===!!i} onClick={()=>patch({trips:!!i,sort:"best",single:false,direct:false,avoid:""})}>{name} <span>{i?plans.length:routes.length}</span></button>)}</div>
+  <div className="fl-tabs">{["Билеты","Путешествия"].map((name,i)=><button key={name} aria-pressed={trips===!!i} onClick={()=>patch({trips:!!i,sort:"best",single:false,direct:false,avoid:""})}>{name} <span>{i?plans.length:tickets.length}</span></button>)}</div>
   {explore.pending>0&&<div className="fl-status" role="status"><i/>Ищем остановки · осталось {explore.pending}</div>}
   {trips&&form.via&&<button className="fl-via" onClick={onEdit}>Туда через {form.via.hub} · изменить</button>}
   <div className="fl-scroll fl-chips"><button onClick={()=>show(true)}>☷ Фильтры{active?" · "+active:""}</button>
    {[["best","Лучшие"],["price","Дешевле"],["time","Быстрее"],...(trips?[["more","Больше городов"],...(form.round?[["rest","Дольше на месте"]]:[])]:[])].map(([k,s])=><button key={k} aria-pressed={sort===k} onClick={()=>patch({sort:k})}>{s}</button>)}</div>
-  {trips&&explore.partial&&<small className="fl-warn">Не все цены удалось проверить. <button onClick={onRetry}>Повторить</button></small>}
-  {loading||trips&&explore.pending&&!sorted.length?<><Skeleton/><Skeleton/></>:sorted.length?sorted.map((r,i)=><RouteCard key={r.id} {...{r,query,onOpen,onLike}} liked={isLiked(r)} badge={pool.length<2?"":r.total===min?"Лучшая цена":r.durationMin===fast?"Быстрее всего":i===0&&sort==="best"?"Выбор TripWise":""}/>):<div className="fl-empty">
+  {explore.partial&&<small className="fl-warn">Не все цены удалось проверить. <button onClick={onRetry}>Повторить</button></small>}
+  {loading||explore.pending&&!sorted.length&&!partialRows.length?<><Skeleton/><Skeleton/></>:sorted.length?sorted.map((r,i)=><RouteCard key={r.id} compact={!trips} {...{r,query,onOpen,onLike}} liked={isLiked(r)} badge={ranked.length<2?"":r.total===min?"Лучшая цена":r.durationMin===fast?"Быстрее всего":i===0&&sort==="best"?"Выбор TripWise":""}/>):partialRows.length?null:<div className="fl-empty">
    <img alt="" src={journeyArt("tickets")}/><h2>{error?error===401?"Откройте поиск в Telegram":error===429?"Лимит запросов исчерпан":"Нет ответа от поиска":active?"Нет совпадений":trips&&!pilot(form).length?"Маршрут вне подборки":"На эти даты вариантов нет"}</h2>
    <p>{error?error===401?"Для поиска нужна активная сессия мини-приложения.":"Попробуйте повторить запрос позже.":trips&&!pilot(form).length?"Составные маршруты пока доступны из Москвы по выбранным направлениям.":"Попробуйте соседний день или другой город пересадки."}</p>
    <button className="fl-primary" onClick={error?onRetry:active?clear:onEdit}>{error?"Повторить":active?"Снять фильтры":"Изменить поиск"}</button>
   </div>}
-  {trips&&!explore.pending&&explore.more&&<button className="fl-via fl-more" onClick={explore.more}>Проверить ещё · {explore.next.map(flightHubName).join(", ")} →</button>}
+  {!!partialRows.length&&<details key={sorted.length?"extra":"only"} open={!sorted.length}>
+   <summary className="fl-warn" style={{padding:"14px 0",cursor:"pointer"}}>Без полного расписания · {partialRows.length} · от {rub(Math.min(...partialRows.map(r=>r.total)))}</summary>
+   <small>Aviasales не передал все участки. Время в пути с учётом пересадок неизвестно.</small>
+   <div style={{display:"grid",gap:12,marginTop:12}}>{orderedRoutes(partialRows,"price").map(r=><RouteCard key={r.id} compact {...{r,query,onOpen,onLike}} liked={isLiked(r)}/>)}</div>
+  </details>}
+  {!explore.pending&&explore.more&&<button className="fl-via fl-more" onClick={explore.more}>Проверить ещё · {explore.next.map(flightHubName).join(", ")} →</button>}
   {!loading&&<small>{query.priceNotice} {explore.stale?"Часть данных из кэша за последний час.":""}</small>}
   {filters&&<Overlay journey onClose={()=>show(false)}><SheetHead art="tickets" title="Фильтры" onClose={()=>show(false)}/><div className="fl-extra">
    {[...(!trips?[["direct","Только прямые"],["single","Одна покупка"]]:[]),["airport","Без смены аэропорта"],["day","Без ночных рейсов и пересадок"]].map(([k,s])=><label key={k}><input type="checkbox" checked={!!prefs[k]} onChange={()=>patch({[k]:!prefs[k]})}/>{s}</label>)}
@@ -3556,7 +3564,7 @@ function Detail({r,query,onBack,onEdit,liked,onLike,onShare,goHotels,onTakeTrip,
   {[false,...(r.roundTrip?[true]:[])].map(back=>{
    const legs=legsOf(r,back);
    const stop=r[back?"return":"outbound"]?.stopover||(!r.roundTrip&&r.stopover);
-   const dur=back?r.durationRet:r.durationOut||(!r.roundTrip&&r.durationMin);
+   const dur=legs.some(opaqueLeg)?null:back?r.durationRet:r.durationOut||(!r.roundTrip&&r.durationMin);
    return <section className="fl-card fl-content" key={String(back)}>
     <div className="fl-between"><h2>{back?"Обратно":"Туда"}</h2><span>{dur>0?hm(dur)+" в пути":""}</span></div>
     {legs.map((s,i)=>{
@@ -3579,8 +3587,8 @@ function Detail({r,query,onBack,onEdit,liked,onLike,onShare,goHotels,onTakeTrip,
        <div className="fl-leg">
         <b>{depOf(s)} · {i===0?(back?query.destName:query.origin):local?.city||first}</b>
         <small>{flightLabel(s.departISO)} · {s.fromCode}{s.ticket?" · Билет "+s.ticket:""}</small>
-        <div>{[s.flightNumber||s.airline||"Перелёт",s.durationMin?hm(s.durationMin):""].filter(Boolean).join(" · ")}</div>
-        {(s.transfers>0||s.timingUnverified)&&<p className="fl-warn">{s.transfers>0?s.transfers+" "+plural(s.transfers,"пересадка","пересадки","пересадок"):"Пересадки не уточнены"} · подробности у продавца</p>}
+        <div>{[s.flightNumber||s.airline||"Перелёт",!opaqueLeg(s)&&s.durationMin?hm(s.durationMin):""].filter(Boolean).join(" · ")}</div>
+        {(s.transfers>0||s.timingUnverified)&&<p className="fl-warn">{s.transfers>0?s.transfers+" "+plural(s.transfers,"пересадка","пересадки","пересадок"):"Пересадки не уточнены"} · время ожидания и прилёта неизвестно</p>}
         <b>{arrOf(s)} · {i===legs.length-1?(back?query.origin:query.destName):stop?.city||last}</b>
         <small>{s.arriveLocalDate?flightLabel(s.arriveLocalDate)+" · ":"Время уточняется · "}{s.toCode}</small>
        </div>
@@ -10394,7 +10402,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 				fontSize: 12,
 				color: "#b7cde3",
 				marginTop: 3
-			}}>{s.departTime || s.departISO && String(s.departISO).slice(11, 16) || ""}{s.arriveTime ? ` → ${s.arriveTime}` : ""}{s.durationMin ? ` · ${hm(s.durationMin)}` : ""}</div><div style={{
+			}}>{s.departTime || s.departISO && String(s.departISO).slice(11, 16) || ""}{s.arriveTime ? ` → ${s.arriveTime}` : ""}{!opaqueLeg(s) && s.durationMin ? ` · ${hm(s.durationMin)}` : ""}</div><div style={{
 				fontSize: 12,
 				color: "#b7cde3",
 				marginTop: 2

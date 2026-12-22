@@ -22,7 +22,7 @@ export function coverKey(trip={}) {
 export const coverSrc = trip => '/graphics/trip-'+coverKey(trip)+'.webp';
 
 export function shiftSearch(form,delta,today=localDay()) {
-  if (!form?.dep || ![-1,1].includes(delta)) return null;
+  if (!form?.dep || !Number.isInteger(delta) || !delta || Math.abs(delta)>3) return null;
   const shift = value => {
     const d = parseDay(value instanceof Date ? localDay(value) : value);
     if (d) d.setDate(d.getDate()+delta);
@@ -33,7 +33,7 @@ export function shiftSearch(form,delta,today=localDay()) {
   return {...form,dep,ret};
 }
 export function orderedRoutes(rows,sort) {
-  const time = r => r._q==='partial'||!r.durationMin||r.segments?.some(s=>s.timingUnverified)
+  const time = r => incompleteFare(r)
     ? Infinity : r.durationMin;
   if (sort==='time') return [...rows].sort((a,b)=>time(a)-time(b)||a.total-b.total);
   if (sort==='price') return [...rows].sort((a,b)=>a.total-b.total||time(a)-time(b));
@@ -48,4 +48,23 @@ export function connectionRisk(route) {
   if (route.selfTransfer) return 'Отдельные билеты · проверьте багаж';
   if (route._q==='partial') return 'Расписание нужно уточнить';
   return '';
+}
+
+// A supplier row with internal stops has no elapsed time including waits.
+export const opaqueLeg = s => !!s.timingUnverified || s.transferCountKnown===false || Number(s.transfers)>0;
+export const incompleteFare = r => r._q==='partial' || !r.durationMin || !!r.segments?.some(opaqueLeg);
+export function withinFlightLimit(r,hours) {
+  if (!hours) return true;
+  if (incompleteFare(r)) return false;
+  const times=r.roundTrip?[r.durationOut,r.durationRet]:[r.durationMin];
+  return times.every(t=>t>0 && t<=hours*60);
+}
+export function ticketRows(routes,plans) {
+  const seen=new Set();
+  return [...routes,...plans].filter(r=>{
+    const key=JSON.stringify([r.total,r.segments.map(s=>[s.fromCode,s.toCode,s.departISO,s.flightNumber,s.transfers,s.ticket]),r.bookingLinks?.length]);
+    if(seen.has(key))return false;
+    seen.add(key);
+    return true;
+  });
 }
