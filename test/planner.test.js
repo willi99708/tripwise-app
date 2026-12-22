@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {assemble,pilot} from '../src/domain/planner.js';
+import {assemble,pilot,selectOffers} from '../src/domain/planner.js';
 import {tripMatchesRoute} from '../src/domain/route-state.js';
 const form={origin:{code:'MOW'},dest:{code:'HKT'},round:true};
 const leg=(fromCode,toCode,departISO,arriveISO)=>({fromCode,toCode,departISO,arriveISO,transfers:0,airportFromKnown:true,airportToKnown:true,departHM:departISO.slice(11,16),arriveHM:arriveISO.slice(11,16),arriveLocalDate:arriveISO.slice(0,10),durationMin:(Date.parse(arriveISO)-Date.parse(departISO))/60000});
@@ -45,4 +45,24 @@ test('single stop either way from independent direct fares',()=>{
  const segments=[leg('SVO','HKT','2026-12-28T10:00+03:00','2026-12-28T23:00+07:00'),leg('HKT','SVO','2027-01-05T10:00+07:00','2027-01-05T15:00+03:00')].map(s=>({...s,priceLive:22000,deepLink:'link'}));
  const rows=assemble(form,[{segments,priced:true,total:44000}],[a]);
  assert.equal(rows.filter(r=>r.transfers===1).length,2);
+});
+test('seat price beats opaque and duplicate combinations only when useful',()=>{
+ const f=feed('PEK');
+ const plans=assemble(form,base,[f]);
+ const direct={...base[0],durationMin:1200,segments:[leg('SVO','HKT','2026-12-28T10:00+03:00','2026-12-28T23:00+07:00'),leg('HKT','SVO','2027-01-05T10:00+07:00','2027-01-05T15:00+03:00')]};
+ const bad={...direct,total:100,_q:'partial'};
+ const selected=selectOffers(form,[bad,direct],plans);
+ assert.deepEqual(selected.tickets,[direct]);
+ assert.deepEqual(selected.trips.map(x=>x.strategy),['nested']);
+ const short={...plans[0],outbound:{...plans[0].outbound,stopover:{waitMin:600,daylight:240}}};
+ assert.equal(selectOffers(form,[direct],[short]).tickets[0],short);
+ assert.deepEqual(selectOffers(form,[direct],[{...short,total:64000}]).tickets,[direct]);
+});
+test('night wait with no daytime and a short airport change are rejected',()=>{
+ const f=feed('CAN');
+ f.first[0].legs[0].arriveISO='2026-12-29T23:10+08:00';
+ f.second[0].legs[0].departISO='2026-12-30T06:00+08:00';
+ assert.equal(assemble(form,base,[f]).length,0);
+ const b=feed('PEK');b.first[0].legs[0].toCode='PKX';b.second[0].legs[0].departISO='2026-12-29T18:00+08:00';
+ assert.equal(assemble(form,base,[b]).length,0);
 });

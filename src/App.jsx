@@ -1,5 +1,5 @@
 import "./flights.css";
-import {cities,cityCode,pilot,assemble} from "./domain/planner.js";
+import {cities,cityCode,pilot,assemble,selectOffers} from "./domain/planner.js";
 import "./home.css";
 import "./journeys.css";
 import {vacant,occupied,itinerary,stopError,ticketSummary,ticketSync,visiblePolls,syncProblem} from "./domain/journey.js";
@@ -3419,7 +3419,9 @@ function Results({query,form,onShift,routes,loading,error,onRetry,onBack,onEdit,
  const [filters,show]=useState(false);
  const dateRef=useRef(null);
  useEffect(()=>{const el=dateRef.current;if(el)el.scrollLeft=(el.scrollWidth-el.clientWidth)/2},[]);
- const plans=explore.rows||[],tickets=ticketRows(routes,plans),pool=trips?plans:tickets;
+ const smart=pilot(form).length>0;
+ const offers=smart?selectOffers(form,routes,explore.rows||[]):null;
+ const plans=offers?.trips||[],tickets=offers?.tickets||ticketRows(routes,[]),pool=trips?plans:tickets;
  const sort=prefs.sort||"best";
  const filtered=pool.filter(r=>(!prefs.direct||r.segments.every(s=>!s.transfers&&!s.timingUnverified)&&!r.selfTransfer)
   &&(!prefs.single||r.bookingLinks?.length===1)
@@ -3434,7 +3436,7 @@ function Results({query,form,onShift,routes,loading,error,onRetry,onBack,onEdit,
  const active=["single","airport","day","direct","max","avoid"].filter(k=>prefs[k]).length;
  const clear=()=>patch({single:false,airport:false,day:false,direct:false,max:0,avoid:""});
  const ranges=[-3,-2,-1,0,1,2,3].map(n=>[n,shiftSearch(form,n)]).filter(x=>x[1]);
- const cheapest=Math.min(...routes.map(r=>r.total));
+ const cheapest=Math.min(...tickets.map(r=>r.total));
  return <main className="fl">
   <header className="fl-heading"><button aria-label="Назад" onClick={onBack}><Icon d={I.chevL} color="currentColor"/></button><div><h1>{query.origin} → {query.destName}</h1><small>{query.datesLabel} · {query.adults||1} взр.{query.children?.length?" · "+query.children.length+" дет.":""}</small></div><button onClick={onEdit}>Изменить</button></header>
   <div className="fl-scroll fl-dates" ref={dateRef}>{ranges.map(([n,f])=>{
@@ -3442,14 +3444,15 @@ function Results({query,form,onShift,routes,loading,error,onRetry,onBack,onEdit,
    return <button key={n} aria-pressed={!n} onClick={()=>n&&onShift(f)}>{flightLabel(localDay(f.dep))}{f.round?" – "+flightLabel(localDay(f.ret)):""}<b>{isFinite(price)&&price>0?rub(price):n?"Проверить":"Выбрано"}</b></button>
   })}</div>
   <div className="fl-tabs">{["Билеты","Путешествия"].map((name,i)=><button key={name} aria-pressed={trips===!!i} onClick={()=>patch({trips:!!i,sort:"best",single:false,direct:false,avoid:""})}>{name} <span>{i?plans.length:tickets.length}</span></button>)}</div>
-  {explore.pending>0&&<div className="fl-status" role="status"><i/>Ищем остановки · осталось {explore.pending}</div>}
+  {explore.pending>0&&<div className="fl-status" role="status"><i/>Собираем маршруты · осталось {explore.pending}</div>}
+  {smart&&!trips&&plans.length>0&&<button className="fl-via" onClick={()=>patch({trips:true,sort:"best",single:false,direct:false})}>Остановки с выходом в город · от {rub(Math.min(...plans.map(r=>r.total)))} →</button>}
   {trips&&form.via&&<button className="fl-via" onClick={onEdit}>Туда через {form.via.hub} · изменить</button>}
   <div className="fl-scroll fl-chips"><button onClick={()=>show(true)}>☷ Фильтры{active?" · "+active:""}</button>
    {[["best","Лучшие"],["price","Дешевле"],["time","Быстрее"],...(trips?[["more","Больше городов"],...(form.round?[["rest","Дольше на месте"]]:[])]:[])].map(([k,s])=><button key={k} aria-pressed={sort===k} onClick={()=>patch({sort:k})}>{s}</button>)}</div>
   {explore.partial&&<small className="fl-warn">Не все цены удалось проверить. <button onClick={onRetry}>Повторить</button></small>}
   {loading||explore.pending&&!sorted.length&&!partialRows.length?<><Skeleton/><Skeleton/></>:sorted.length?sorted.map((r,i)=><RouteCard key={r.id} compact={!trips} {...{r,query,onOpen,onLike}} liked={isLiked(r)} badge={ranked.length<2?"":r.total===min?"Лучшая цена":r.durationMin===fast?"Быстрее всего":i===0&&sort==="best"?"Выбор TripWise":""}/>):partialRows.length?null:<div className="fl-empty">
-   <img alt="" src={journeyArt("tickets")}/><h2>{error?error===401?"Откройте поиск в Telegram":error===429?"Лимит запросов исчерпан":"Нет ответа от поиска":active?"Нет совпадений":trips&&!pilot(form).length?"Маршрут вне подборки":"На эти даты вариантов нет"}</h2>
-   <p>{error?error===401?"Для поиска нужна активная сессия мини-приложения.":"Попробуйте повторить запрос позже.":trips&&!pilot(form).length?"Составные маршруты пока доступны из Москвы по выбранным направлениям.":"Попробуйте соседний день или другой город пересадки."}</p>
+   <img alt="" src={journeyArt("tickets")}/><h2>{error?error===401?"Откройте поиск в Telegram":error===429?"Лимит запросов исчерпан":"Нет ответа от поиска":active?"Нет совпадений":trips&&!pilot(form).length?"Маршрут вне подборки" :smart?"Подходящих рейсов пока нет":"На эти даты вариантов нет"}</h2>
+   <p>{error?error===401?"Для поиска нужна активная сессия мини-приложения.":"Попробуйте повторить запрос позже.":trips&&!pilot(form).length?"Составные маршруты пока доступны из Москвы по выбранным направлениям." :smart&&trips?"Не нашли остановку с тремя часами на город. Попробуйте соседние даты.":smart?"Проверили прямые рейсы и выгодные стыковки. Попробуйте другие даты.":"Попробуйте соседний день или другой город пересадки."}</p>
    <button className="fl-primary" onClick={error?onRetry:active?clear:onEdit}>{error?"Повторить":active?"Снять фильтры":"Изменить поиск"}</button>
   </div>}
   {!!partialRows.length&&<details key={sorted.length?"extra":"only"} open={!sorted.length}>
@@ -3578,7 +3581,7 @@ function Detail({r,query,onBack,onEdit,liked,onLike,onShare,goHotels,onTakeTrip,
         <h2>{local?.city||flightHubName(hub)}</h2><strong>{wait?hm(wait):"Уточните время"}{local?.nights?" · "+local.nights+" "+plural(local.nights,"ночь","ночи","ночей"):""}</strong>
         {(local?.change||local?.unknown||prev.toCode!==s.fromCode)&&<p className="fl-warn">{local?.unknown?"Аэропорты не подтверждены. Возможен переезд.":"Смена аэропорта · "+prev.toCode+" → "+s.fromCode}</p>}
         {local&&<details><summary>Время в городе и прогулка</summary>
-          <p>{wait>360?"Ориентир до "+hm(wait-360)+" в городе. Заложили 6 ч на дорогу, контроль и регистрацию.":"Лучше остаться в аэропорту."}</p>
+          <p>{local.daylight>0?"Около "+hm(local.daylight)+" на город с 08:00 до 21:00. Вычли по 3 ч с каждой стороны на аэропорт и дорогу.":"Лучше остаться в аэропорту."}</p>
           {wait>=720&&cities[hub]?.[2]&&<p>Идеи для прогулки · {cities[hub][2]}</p>}
           <p>Перед выходом проверьте условия въезда по своему паспорту, багаж и время обратной дороги.</p>
           {!!local.nights&&<button className="fl-via" onClick={()=>goHotels(null)}>Подобрать жильё →</button>}
@@ -15790,7 +15793,7 @@ function App() {
 		}, ...p.filter((x) => x.name !== `${nq.origin} — ${nq.destName}`)].slice(0, 7));
 		const seq = ++searchSequence.current;
 		try {
-			const request = {planner:1,stay:ff.stay||"any",
+			const request = {planner:1,noSplit:!!ff.noSplit,directCalendar:!!pilot(ff).length,stay:ff.stay||"any",
 				origin: ff.origin.city,
 				originCode: ff.origin.code,
 				destinationId: ff.dest.destId || undefined,
@@ -15806,7 +15809,10 @@ function App() {
 					children: ff.children || []
 				}
 			};
-      const res=await apiSearch(request,job.signal);
+      const res=await apiSearch(request,job.signal).catch(e=>{
+        if(e.status!==503||!pilot(ff).length)throw e;
+        return {routes:[],version:1,partial:true};
+      });
       if(seq!==searchSequence.current)return;
       trackGoal("flight_results",{count:res.routes.length, hasStop:res.routes.some(r=>r.stopover)});
 			setRoutes(res.routes);
@@ -15824,13 +15830,13 @@ function App() {
       setLoading(false);
       if(res.version===1){
         const allHubs=pilot(ff);
-        const hubs=allHubs.slice(0,ff.sameHub&&ff.via?1:3);
+        const hubs=allHubs.slice(0,ff.sameHub&&ff.via?1:5);
         const extra=ff.sameHub&&ff.via?[]:allHubs.slice(hubs.length);
-        let feeds=[],dates={},partial=false,stale=false,rows=[],pending=hubs.length;
+        let feeds=[],dates={},partial=!!res.partial,stale=!!res.stale,rows=[],pending=hubs.length;
         const more=async()=>{
           if(pending||!extra.length||job.signal.aborted||seq!==searchSequence.current)return;
           const next=extra.splice(0,2);pending=next.length;update();
-          for(const h of next)await phase(h);
+          await Promise.all(next.map(phase));
         };
         const update=()=>{if(seq===searchSequence.current&&!job.signal.aborted)setExplore({pending,partial,dates,stale,rows,more:extra.length?more:null,next:extra.slice(0,2)})};
         update();
@@ -15849,7 +15855,9 @@ function App() {
           }catch{if(plannerHub!=="calendar")partial=true}
           finally{if(plannerHub!=="calendar")pending--;update()}
         };
-        await Promise.all([phase("calendar"),(async()=>{for(const h of hubs)await phase(h)})()]);
+        const queue=[...hubs];
+        const worker=async()=>{while(queue.length&&!job.signal.aborted)await phase(queue.shift())};
+        await Promise.all([phase("calendar"),worker(),worker()]);
         if(seq===searchSequence.current){
           pendingOpenId.current=null;
           if(rows.length)trackGoal("planned_routes",{count:rows.length});
