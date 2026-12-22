@@ -2919,7 +2919,7 @@ function Calendar({ initial, onClose, onApply }) {
 			cursor: dis ? "default" : "pointer",
 			color: dis ? T.subd + "66" : sel ? "#fff" : T.text,
 			fontWeight: sel ? 800 : 500,
-			background: sel ? journey?"#157a85":GRAD.violet : rng ? journey?"#164762":T.violet + "22" : "transparent"
+			background: sel ? GRAD.violet : rng ? T.violet + "22" : "transparent"
 		}}>{d.getDate()}</div>;
 	})}
     </div>
