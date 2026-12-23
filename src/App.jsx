@@ -1,3 +1,4 @@
+import "./deals.css";
 import "./flights.css";
 import {cities,cityCode,pilot,assemble,selectOffers} from "./domain/planner.js";
 import "./home.css";
@@ -2376,7 +2377,7 @@ function Header({ onBack, title, subtitle, onEdit }) {
   </div>;
 }
 function BottomNav({ tab, setTab, bottomStr = "0px" }) {
-  const items = [["home","Главная"],["routes","Поездки"],["hotels","Отели"],["docs","Документы"],["profile","Профиль"]];
+  const items = [["home","Главная"],["routes","Поездки"],["hotels","Скидки"],["docs","Документы"],["profile","Профиль"]];
 	return <div style={{
 		position: "fixed",
 		bottom: 0,
@@ -14870,185 +14871,65 @@ function Hotels({ setToast, preOpen, onPreDone, trip = null, onBack, onAddStay }
 		outline: "none",
 		colorScheme: "dark"
 	};
-	return <div style={{
-		animation: "fadeUp .18s ease-out",
-		paddingBottom: 18
-	}}>
-    {!scoped && <Header />}
-    {scoped && <div style={{ padding: "10px 16px 0" }}><div onClick={onBack} className="press" style={{
-		display: "inline-flex",
-		alignItems: "center",
-		gap: 7,
-		color: T.sub,
-		fontSize: 12,
-		fontWeight: 800,
-		cursor: "pointer"
-	}}><Icon d={I.back} size={15} color={T.sub} />Назад в {trip.title}</div></div>}
-    <ScreenHero eyebrow={scoped ? `Для поездки · ${trip.title}` : "Жильё"} title={scoped ? "Подобрать жильё" : "Жильё без лишних вкладок"} sub={scoped ? "Даты и состав поездки уже подставлены. Выберите сервис или добавьте готовую бронь." : "Сначала параметры поездки, затем подходящие скидки и сервисы бронирования."} image={HOME_ASSETS.hotels} />
-    <div style={{ padding: "0 16px" }}>
-      <div style={{
-		background: T.card,
-		border: `1px solid ${T.line2}`,
-		borderRadius: 18,
-		padding: 14,
-		marginBottom: 12
-	}}>
-        <div style={{
-		fontFamily: "Sora,sans-serif",
-		fontSize: 14,
-		fontWeight: 800,
-		color: T.text,
-		marginBottom: 9
-	}}>Параметры проживания</div>
-        <input value={pq} onChange={(e) => {
-		setPq(e.target.value);
-		setSearched(false);
-	}} placeholder="Город, страна или район" style={{
-		...dInput,
-		marginBottom: 9
-	}} />
-        <DateRangeField from={pFrom} to={pTo} title="Даты проживания" minDate={today} onChange={changePromoDates} />
-        {dateErr && <div style={{
-		fontSize: 12,
-		color: "#ff7ba9",
-		marginTop: 5
-	}}>{dateErr}</div>}
-        <div style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 10,
-		marginTop: 10
-	}}><div style={{ flex: 1 }}><div style={{
-		fontSize: 12,
-		color: T.subd
-	}}>Гостей</div><div style={{
-		fontSize: 13,
-		color: T.text,
-		fontWeight: 800,
-		marginTop: 2
-	}}>{guests} {plural(guests, "человек", "человека", "человек")}</div></div><div style={{
-		display: "flex",
-		gap: 5
-	}}><button onClick={() => setGuests(Math.max(1, guests - 1))} style={{
-		width: 32,
-		height: 32,
-		borderRadius: 10,
-		border: `1px solid ${T.line}`,
-		background: T.card2,
-		color: T.text,
-		fontSize: 18
-	}}>−</button><button onClick={() => setGuests(Math.min(30, guests + 1))} style={{
-		width: 32,
-		height: 32,
-		borderRadius: 10,
-		border: `1px solid ${T.line}`,
-		background: T.card2,
-		color: T.text,
-		fontSize: 18
-	}}>＋</button></div></div>
-        <div onClick={search} className="press" style={{
-		marginTop: 12,
-		textAlign: "center",
-		background: GRAD.cta,
-		borderRadius: 13,
-		padding: 12,
-		color: "#fff",
-		fontSize: 13,
-		fontWeight: 900,
-		cursor: "pointer"
-	}}>Показать скидки и сервисы</div>
-      </div>
-      {searched && <div onClick={() => setPromoOpen(true)} className="press" style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 9,
-		background: T.card,
-		border: `1px solid ${T.violet}55`,
-		borderRadius: 14,
-		padding: 11,
-		marginBottom: 12,
-		cursor: "pointer"
-	}}><span style={{ fontSize: 18 }}>🏷️</span><div style={{ flex: 1 }}><div style={{
-		fontSize: 12.5,
-		fontWeight: 800,
-		color: T.text
-	}}>Результаты подбора скидок</div><div style={{
-		fontSize: 12,
-		color: T.subd,
-		marginTop: 2
-	}}>{matchedPromos.length ? `${matchedPromos.length} промо найдено` : `Промокодов под эти даты пока нет`}</div></div><Icon d={I.chevR} size={15} color={T.subd} /></div>}
-      <div style={{
-		fontFamily: "Sora,sans-serif",
-		fontSize: 13,
-		fontWeight: 800,
-		color: T.subd,
-		margin: "18px 3px 9px"
-	}}>Сервисы бронирования</div>
-      <div style={{
-		display: "grid",
-		gridTemplateColumns: "1fr 1fr",
-		gap: 9
-	}}>{SERVICES.map((s) => {
-		const n = activePromos(s).length;
-		return <div key={s.id} onClick={() => {
-			setSvc(s);
-		}} className="press" style={{
-			background: T.card,
-			border: `1px solid ${T.line}`,
-			borderRadius: 16,
-			padding: 12,
-			cursor: "pointer",
-			minHeight: 96
-		}}><div style={{
-			display: "flex",
-			alignItems: "center",
-			gap: 8
-		}}><ServiceLogo id={s.id} name={s.name} /><div style={{
-			fontFamily: "Sora,sans-serif",
-			fontSize: 12.5,
-			fontWeight: 800,
-			color: T.text,
-			lineHeight: 1.15
-		}}>{s.name}</div></div><div style={{
-			fontSize: 12,
-			color: T.subd,
-			lineHeight: 1.35,
-			marginTop: 9
-		}}>{s.desc}</div><div style={{
-			fontSize: 12,
-			color: n ? T.cyan : T.subd,
-			fontWeight: 800,
-			marginTop: 7
-		}}>{n ? `${n} активных промо` : isReferralUrl(s.refUrl) ? "Открыть сервис" : "Нет доступных скидок"}</div></div>;
-	})}</div>
-      {scoped && <div onClick={() => {
-		setStay((x) => ({
-			...x,
-			startDate: pFrom || x.startDate,
-			endDate: pTo || x.endDate
-		}));
-		setBookingOpen(true);
-	}} className="press" style={{
-		marginTop: 12,
-		background: `linear-gradient(135deg,${T.card2},${T.card})`,
-		border: `1px solid ${T.line2}`,
-		borderRadius: 16,
-		padding: 13,
-		cursor: "pointer",
-		display: "flex",
-		alignItems: "center",
-		gap: 10
-	}}><div style={{ fontSize: 20 }}>✓</div><div style={{ flex: 1 }}><div style={{
-		fontSize: 13,
-		fontWeight: 800,
-		color: T.text
-	}}>Уже забронировали?</div><div style={{
-		fontSize: 12,
-		color: T.subd,
-		marginTop: 2
-	}}>Добавьте жильё и цену прямо в {trip.title}</div></div><Icon d={I.chevR} size={15} color={T.subd} /></div>}
-    </div>
-    {promoOpen && <Overlay onClose={() => setPromoOpen(false)}><SheetHead title="Скидки под ваши даты" onClose={() => setPromoOpen(false)} /><div style={{
+	const [hotelsOpen, setHotelsOpen] = useState(true);
+	const categories = [
+		["Отели", atlasArt("hotel")],
+		["Развлечения", journeyArt("activities")],
+		["eSIM", null],
+		["Бизнес-залы", atlasArt("seat")]
+	];
+	const sites = { yandex: "https://travel.yandex.ru/hotels/", ostrovok: "https://ostrovok.ru/", tripcom: "https://www.trip.com/hotels/" };
+	const hasCodes = matchHotelPromos(SERVICES, { today, browse: true }).length > 0;
+	return <div className="tw-benefits">
+		{scoped && <button className="benefits-back" onClick={onBack}><Icon d={I.back} size={16} color="currentColor"/>К поездке · {trip.title}</button>}
+		<header>
+			<h1>Скидки<br/><span>и промокоды</span></h1>
+			<img src={journeyArt("budget")} alt=""/>
+		</header>
+		<div className="benefits-grid" role="group" aria-label="Категории скидок">
+			{categories.map(([name, art], i) => {
+				const enabled = i === 0;
+				return <button type="button" key={name} disabled={!enabled}
+					aria-controls={enabled ? "hotel-deals" : undefined}
+					aria-expanded={enabled ? hotelsOpen : undefined}
+					onClick={enabled ? () => setHotelsOpen(value => !value) : undefined}>
+					{art ? <img alt="" src={art}/> : <span className="benefits-sim" aria-hidden="true"/>}
+					<span>{name}<small>{enabled ? (hotelsOpen ? "Свернуть ↑" : "Открыть ↓") : "Скоро"}</small></span>
+				</button>;
+			})}
+		</div>
+		<section id="hotel-deals" hidden={!hotelsOpen}>
+			<h2>Отели</h2>
+			{hasCodes ? <form className="benefits-form" onSubmit={e=>{e.preventDefault();search();}}>
+				<input aria-label="Город или страна" placeholder="Город или страна" value={pq}
+					onChange={e=>{setPq(e.target.value);setSearched(false);}}/>
+				<DateRangeField journey from={pFrom} to={pTo} title="Даты проживания" placeholder="Заезд и выезд" minDate={today} onChange={changePromoDates} style={{minHeight:48,fontSize:15}}/>
+				{dateErr && <span role="alert">{dateErr}</span>}
+				<div className="benefits-guests">Гостей
+					<button type="button" aria-label="Уменьшить число гостей" disabled={guests<=1} onClick={()=>setGuests(guests-1)}>−</button>
+					{guests}
+					<button type="button" aria-label="Увеличить число гостей" disabled={guests>=30} onClick={()=>setGuests(guests+1)}>+</button>
+				</div>
+				<button type="submit">Подобрать промокоды</button>
+			</form> : <div className="benefits-note">
+				<img src={journeyArt("tickets")} alt=""/>
+				<div><strong>Проверенных кодов пока нет</strong><p>Цены на жильё можно сравнить на сайтах бронирования.</p></div>
+			</div>}
+			{scoped && <button className="benefits-book" onClick={()=>{
+				setStay(x=>({...x,startDate:pFrom || x.startDate,endDate:pTo || x.endDate}));
+				setBookingOpen(true);
+			}}>+ Добавить бронь в поездку</button>}
+			<h3>Сервисы бронирования</h3>
+			<div className="benefits-sites">
+				{SERVICES.map(s=>{
+					const count = activePromos(s).length;
+					const label = <><ServiceLogo id={s.id} name={s.name}/><span>{s.name}</span></>;
+					return count ? <button key={s.id} onClick={()=>setSvc(s)}>{label}<small>{count} {plural(count,"код","кода","кодов")} ›</small></button>
+						: <a key={s.id} href={sites[s.id]} target="_blank" rel="noopener noreferrer">{label}<span aria-hidden="true">↗</span></a>;
+				})}
+			</div>
+		</section>
+    {promoOpen && <Overlay journey onClose={() => setPromoOpen(false)}><SheetHead title="Скидки под ваши даты" onClose={() => setPromoOpen(false)} /><div style={{
 		fontSize: 12,
 		color: T.subd,
 		marginBottom: 11
@@ -15110,7 +14991,7 @@ function Hotels({ setToast, preOpen, onPreDone, trip = null, onBack, onAddStay }
 		color: T.text,
 		cursor: "pointer"
 	}}>Открыть ↗</span></div></div>) : <EmptyState compact image="/graphics/trip-deals.webp" title="Подходящих промокодов пока нет" sub={!promoDestination ? "Попробуйте указать полное название города или страны." : !pFrom || !pTo ? "Укажите даты заезда и выезда — часть скидок действует только в определённый период." : "Попробуйте изменить даты или направление."} />}</div></Overlay>}
-    {svc && <Overlay onClose={() => setSvc(null)}><SheetHead title={svc.name} onClose={() => setSvc(null)} /><div style={{
+    {svc && <Overlay journey onClose={() => setSvc(null)}><SheetHead title={svc.name} onClose={() => setSvc(null)} /><div style={{
 		display: "flex",
 		flexDirection: "column",
 		gap: 11,
@@ -15146,13 +15027,13 @@ function Hotels({ setToast, preOpen, onPreDone, trip = null, onBack, onAddStay }
 		fontWeight: 800,
 		cursor: "pointer"
 	}}>Скопировать</span><span onClick={() => openProvider(svc, p.refUrl)} className="press" style={{ fontSize: 12, color: T.text, fontWeight: 800, cursor: "pointer" }}>Открыть ↗</span></div></div>) : <EmptyState compact image="/graphics/trip-deals.webp" title="Промокодов сейчас нет" sub="Проверьте предложения других партнёров." />}</div>{isReferralUrl(svc.refUrl) && <div style={{ marginTop: 13 }}><Btn onClick={() => openProvider(svc, svc.refUrl)}>Открыть по реферальной ссылке</Btn></div>}</Overlay>}
-    {bookingOpen && <Overlay onClose={() => setBookingOpen(false)}><SheetHead title="Добавить жильё" onClose={() => setBookingOpen(false)} /><input value={stay.name} onChange={(e) => setStay((x) => ({
+    {bookingOpen && <Overlay journey onClose={() => setBookingOpen(false)}><SheetHead title="Добавить жильё" onClose={() => setBookingOpen(false)} /><input value={stay.name} onChange={(e) => setStay((x) => ({
 		...x,
 		name: e.target.value
 	}))} placeholder="Отель / апартаменты" style={{
 		...dInput,
 		marginBottom: 8
-	}} /><DateRangeField from={stay.startDate || ""} to={stay.endDate || ""} title="Период проживания" minDate={today} onChange={(a, b) => setStay((x) => ({
+	}} /><DateRangeField journey from={stay.startDate || ""} to={stay.endDate || ""} title="Период проживания" minDate={today} onChange={(a, b) => setStay((x) => ({
 		...x,
 		startDate: a,
 		endDate: b
@@ -16652,7 +16533,7 @@ input:not([type=checkbox]):not([type=radio]),textarea,select{min-width:0;max-wid
 		minWidth: 0,
 		paddingTop: safeTop,
     "--journey-safe":typeof safeTop==="number"?safeTop+"px":safeTop,
-		background: (tab==="home" || tab==="routes") ? "linear-gradient(#001831,#00182f 60%,#00152b)" : `radial-gradient(105% 54% at 78% 0%, #0d1830 0%, ${HOME_T.bg} 48%, ${HOME_T.bgDeep} 100%)`,
+		background: (tab==="home" || tab==="routes" || tab==="hotels") ? "linear-gradient(#001831,#00182f 60%,#00152b)" : `radial-gradient(105% 54% at 78% 0%, #0d1830 0%, ${HOME_T.bg} 48%, ${HOME_T.bgDeep} 100%)`,
 		color: tab === "home" ? HOME_T.text : T.text,
 		fontFamily: "Manrope,sans-serif",
 		display: "flex",
@@ -16666,7 +16547,7 @@ input:not([type=checkbox]):not([type=radio]),textarea,select{min-width:0;max-wid
 		top: inset.logoTop != null ? inset.logoTop + "px" : "calc(env(safe-area-inset-top, 0px) + 14px)",
 		zIndex: 30,
 		pointerEvents: "none"
-	}}><Logo home={tab === "home" || tab === "routes"} /></div>
+	}}><Logo home={tab === "home" || tab === "routes" || tab === "hotels"} /></div>
       <div key={top==="detail"?"flight-details":top==="results"?"results"+searchSequence.current:"main"} style={{
 		flex: 1,
 		overflowY: "auto",
