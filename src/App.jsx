@@ -1,4 +1,5 @@
 import "./deals.css";
+import {hotelOffers,providers} from "./domain/hotel-offers.js";
 import "./flights.css";
 import {cities,cityCode,pilot,assemble,selectOffers} from "./domain/planner.js";
 import "./home.css";
@@ -10,7 +11,7 @@ import React, { Component, useEffect, useRef, useState } from "react";
 import {connectionAfter} from "./lib/connection-view.js";
 
 import {tripDocCompletion, tripPhase, calculateReadiness, tripBlocks, lodgingGap, stopoverNeedsHotel, pendingTasks} from "./domain/readiness.js";
-import {isReferralUrl, promoPlace, matchHotelPromos} from "./domain/promos.js";
+import {isReferralUrl} from "./domain/promos.js";
 import {coverKey,coverSrc, connectionRisk, orderedRoutes, shiftSearch, opaqueLeg, incompleteFare, withinFlightLimit, ticketRows} from "./domain/travel-view.js";
 //#region TripWiseAI-v7-release/frontend/src/domain/recovery.js
 const _jEq = (a, b) => {
@@ -2749,12 +2750,6 @@ const addIsoDays = (v, n) => {
 	d.setDate(d.getDate() + n);
 	return localDay(d);
 };
-const promoHeadline = (p) => {
-	const disc = Number(p && p.discountRub) || 0, min = Number(p && p.minSpendRub) || 0;
-	if (disc && min) return `−${disc.toLocaleString("ru-RU")} ₽ от ${min.toLocaleString("ru-RU")} ₽`;
-	if (disc) return `−${disc.toLocaleString("ru-RU")} ₽`;
-	return p && p.header || "Промокод";
-};
 function AirportPicker({ title, onPick, onClose }) {
 	const [q, setQ] = useState("");
 	const list = filterAirports(q).slice(0, 60);
@@ -3481,33 +3476,8 @@ function Empty({ onEdit, children }) {
 		lineHeight: 1.5
 	}}>{children}</div> : <EmptyState image="/graphics/trip-flights.webp" title="Подходящего маршрута пока нет" sub="Измените даты, аэропорты или количество пассажиров — текущий поиск останется сохранён." action="Изменить параметры" onAction={onEdit} />;
 }
-function ServiceLogo({ id, name }) {
-	return <div style={{
-		position: "relative",
-		width: 30,
-		height: 30,
-		borderRadius: 9,
-		background: T.violet + "26",
-		border: `1px solid ${T.violet}55`,
-		display: "grid",
-		placeItems: "center",
-		color: T.violet,
-		fontWeight: 800,
-		fontSize: 13,
-		overflow: "hidden",
-		flexShrink: 0
-	}}>
-    {(name || "?").slice(0, 1)}
-    {id && <img src={`/graphics/services/${id}.png`} alt="" onError={(e) => {
-		e.currentTarget.style.display = "none";
-	}} style={{
-		position: "absolute",
-		inset: 0,
-		width: "100%",
-		height: "100%",
-		objectFit: "cover"
-	}} />}
-  </div>;
+function ServiceLogo({id,name}) {
+	return <span role="img" aria-label={name} className={"deal-icon deal-"+id}/>;
 }
 function AirlineLogo({ code }) {
 	const colors = [
@@ -13195,101 +13165,6 @@ function resolveDestination(query) {
 	}
 	return null;
 }
-const SERVICES = [
-	{
-		id: "yandex",
-		name: "Яндекс Путешествия",
-		desc: "Отели по всему миру",
-		grad: GRAD.ocean,
-		refUrl: "",
-		promos: [{
-			header: "Скидка на первое бронирование отеля",
-			code: "TRIPWISE20",
-			discountRub: 5e3,
-			minSpendRub: 5e4,
-			endDate: "2026-12-31",
-			stayFrom: "2026-06-01",
-			stayTo: "2026-12-31",
-			country: "",
-			city: ""
-		}, {
-			header: "Промокод на отели Чувашии",
-			code: "CHUVASHIA10",
-			discountRub: 1500,
-			minSpendRub: 1e4,
-			endDate: "2026-09-30",
-			stayFrom: "2026-07-01",
-			stayTo: "2026-09-30",
-			country: "Россия",
-			city: "Чебоксары"
-		}]
-	},
-	{
-		id: "ostrovok",
-		name: "Островок",
-		desc: "Кэшбэк на бронирования",
-		grad: GRAD.sunset,
-		refUrl: "",
-		promos: [{
-			header: "Скидка на отели в Азии",
-			code: "OSTROVOK15",
-			discountRub: 3e3,
-			minSpendRub: 2e4,
-			endDate: "2026-11-15",
-			stayFrom: "2026-08-01",
-			stayTo: "2026-11-30",
-			country: "",
-			city: ""
-		}]
-	},
-	{
-		id: "tripcom",
-		name: "Trip.com",
-		desc: "Отели и авиабилеты по миру",
-		grad: GRAD.city,
-		refUrl: "",
-		promos: [{
-			header: "Скидка на первое бронирование отеля",
-			code: "TRIPCOM8",
-			discountRub: 4e3,
-			minSpendRub: 5e4,
-			endDate: "2026-12-31",
-			stayFrom: "2026-06-01",
-			stayTo: "2026-12-31",
-			country: "",
-			city: ""
-		}, {
-			header: "Кэшбэк на отели в Азии",
-			code: "ASIA2026",
-			discountRub: 3500,
-			minSpendRub: 3500,
-			endDate: "2026-11-30",
-			stayFrom: "2026-07-01",
-			stayTo: "2026-11-30",
-			country: "",
-			city: ""
-		}]
-	}
-];
-function resolvePromoDestination(value, trip, services = SERVICES) {
-	const q = promoPlace(value);
-	if (!q) return null;
-	if (trip && q === promoPlace(trip.dcName) && trip.country) return { country: trip.country, city: trip.dcName };
-	const countryExact = DEST_BASE.find((d) => promoPlace(d.country) === q);
-	if (countryExact) return { country: countryExact.country, city: null };
-	const cityMatches = DEST_BASE.flatMap((d) => d.cities.filter((c) => [c.city, ...(c.zones || [])].map(promoPlace).includes(q)).map((c) => ({ country: d.country, city: c.city })));
-	if (cityMatches.length) return cityMatches.length === 1 ? cityMatches[0] : null;
-	// Offer locality can extend the destination catalog, but never with a partial or ambiguous match.
-	const offers = services.flatMap((s) => (s.promos || []).filter((p) => p.verified === true));
-	const cities = offers.filter((p) => p.country && p.city && promoPlace(p.city) === q);
-	const country = offers.find((p) => promoPlace(p.country) === q);
-	if (country && !cities.length) return { country: country.country, city: null };
-	if (!country && cities.length && new Set(cities.map((p) => promoPlace(p.country))).size === 1) return { country: cities[0].country, city: cities[0].city };
-	return null;
-}
-function promosForTrip({ country, city, depISO, retISO }) {
-	return matchHotelPromos(SERVICES, { country, city, from: depISO, to: retISO });
-}
 const PACK_SUGGEST = [
 	["Техника", [
 		"Повербанк",
@@ -14750,14 +14625,19 @@ const ddmm = (s) => {
 	return p.length === 3 ? `${p[2]}/${p[1]}` : s;
 };
 function Hotels({ setToast, preOpen, onPreDone, trip = null, onBack, onAddStay }) {
-	const [svc, setSvc] = useState(null), [bookingOpen, setBookingOpen] = useState(false), [promoOpen, setPromoOpen] = useState(false);
-	const today = localDay(), scoped = !!(trip && trip.id);
-	const travelers = scoped ? activeTravelers(trip) : [];
-	const [pq, setPq] = useState(() => scoped ? trip.dcName || trip.country || "" : "");
-	const [pFrom, setPFrom] = useState(() => scoped ? trip.df || "" : "");
-	const [pTo, setPTo] = useState(() => scoped ? trip.dt || "" : "");
-	const [guests, setGuests] = useState(() => scoped ? Math.max(1, travelers.length) : 2);
-	const [searched, setSearched] = useState(() => scoped), [dateErr, setDateErr] = useState("");
+	const [bookingOpen,setBookingOpen]=useState(false);
+	const today=localDay(), scoped=!!trip?.id, travelers=scoped ? activeTravelers(trip) : [];
+	const [country,setCountry]=useState(trip?.country || ""), [city,setCity]=useState(trip?.dcName!==trip?.country ? trip?.dcName || "" : "");
+	const [pFrom,setPFrom]=useState(trip?.df || ""), [pTo,setPTo]=useState(trip?.dt || "");
+	const [searched,setSearched]=useState(false), [dateErr,setDateErr]=useState(""), [amount,setAmount]=useState("");
+	const results=useRef(null);
+	const reset=()=>{setSearched(false);setDateErr("");};
+	const names=values=>[...new Set(values.filter(Boolean))].sort((a,b)=>a.localeCompare(b,"ru"));
+	const countries=names([...DEST_BASE,...AIRPORTS,trip].map(d=>d?.country));
+	const locations=names([city,...AIRPORTS.filter(a=>a.country===country).map(a=>a.city),
+		...(DEST_BASE.find(d=>d.country===country)?.cities || []).map(c=>c.city),
+		...({"Россия":["Красная Поляна"],"Китай":["Санья"],"Таиланд":["Паттайя"]}[country]||[])]);
+	const matches=hotelOffers({country,city,from:pFrom,to:pTo,today,amount:Number(amount)});
 	const [stay, setStay] = useState(() => ({
 		name: "",
 		startDate: scoped ? trip.df || "" : "",
@@ -14766,24 +14646,7 @@ function Hotels({ setToast, preOpen, onPreDone, trip = null, onBack, onAddStay }
 		currency: trip && trip.baseCurrency || "EUR",
 		pricingMode: "total"
 	}));
-	useEffect(() => {
-		if (preOpen) {
-			const x = SERVICES.find((s) => s.id === preOpen);
-			if (x) {
-				setSvc(x);
-			}
-			onPreDone && onPreDone();
-		}
-	}, [preOpen]);
-	useEffect(() => {
-		if (scoped) {
-			setPq(trip.dcName || trip.country || "");
-			setPFrom(trip.df || "");
-			setPTo(trip.dt || "");
-			setGuests(Math.max(1, activeTravelers(trip).length));
-		}
-	}, [trip && trip.id]);
-	const activePromos = (s) => searched ? matchedPromos.filter(p=>p.serviceId===s.id) : matchHotelPromos([s], { today, browse: true });
+	useEffect(()=>{if(preOpen) onPreDone?.();},[preOpen]);
 	const changePromoDates = (from, to) => {
 		if (from && to && to <= from) {
 			setDateErr("Выезд должен быть позже заезда");
@@ -14794,9 +14657,6 @@ function Hotels({ setToast, preOpen, onPreDone, trip = null, onBack, onAddStay }
 		setPTo(to);
 		setSearched(false);
 	};
-	const validDates = !pFrom || !pTo || pTo > pFrom;
-	const promoDestination = resolvePromoDestination(pq, trip);
-	const matchedPromos = promoDestination ? matchHotelPromos(SERVICES, { ...promoDestination, from: pFrom, to: pTo, today }) : [];
 	const copy = async (p) => {
 		try {
 			await navigator.clipboard.writeText(p.code);
@@ -14805,34 +14665,15 @@ function Hotels({ setToast, preOpen, onPreDone, trip = null, onBack, onAddStay }
 			setToast("Не удалось скопировать");
 		}
 	};
-	const openProvider = (s, url) => {
-		const target = url || s.refUrl;
-		if (!isReferralUrl(target)) {
-			setToast(`Реферальная ссылка для ${s.name} ещё не настроена`);
-			return;
-		}
-		trackGoal("hotel_partner_click", {
-			partner: s.id,
-			country: promoDestination?.country || "",
-			city: promoDestination?.city || ""
-		});
-		try {
-			window.open(target, "_blank", "noopener,noreferrer");
-		} catch (e) {}
-		setToast(`Открываем ${s.name}…`);
-	};
 	const search = () => {
-		if (!pq.trim()) {
-			setToast("Укажите город или страну");
+		if(!country || !pFrom || !pTo || pFrom<today || pTo<=pFrom) {
+			setDateErr(!country ? "Выберите страну" : "Выберите актуальные даты заезда и выезда");
 			return;
 		}
-		if (!validDates) {
-			setDateErr("Выезд должен быть позже заезда");
-			return;
-		}
-		trackGoal("hotel_promo_search",{matched:matchedPromos.length,resolved:!!promoDestination});
+		setDateErr("");
 		setSearched(true);
-		setPromoOpen(true);
+		trackGoal("hotel_promo_search",{matched:matches.length,resolved:true});
+		requestAnimationFrame(()=>results.current?.scrollIntoView({block:"start"}));
 	};
 	const addStay = () => {
 		if (!stay.name.trim()) {
@@ -14871,20 +14712,18 @@ function Hotels({ setToast, preOpen, onPreDone, trip = null, onBack, onAddStay }
 		outline: "none",
 		colorScheme: "dark"
 	};
-	const [hotelsOpen, setHotelsOpen] = useState(true);
+	const [hotelsOpen, setHotelsOpen] = useState(false);
 	const categories = [
 		["Отели", atlasArt("hotel")],
 		["Развлечения", journeyArt("activities")],
 		["eSIM", null],
 		["Бизнес-залы", atlasArt("seat")]
 	];
-	const sites = { yandex: "https://travel.yandex.ru/hotels/", ostrovok: "https://ostrovok.ru/", tripcom: "https://www.trip.com/hotels/" };
-	const hasCodes = matchHotelPromos(SERVICES, { today, browse: true }).length > 0;
 	return <div className="tw-benefits">
 		{scoped && <button className="benefits-back" onClick={onBack}><Icon d={I.back} size={16} color="currentColor"/>К поездке · {trip.title}</button>}
 		<header>
 			<h1>Скидки<br/><span>и промокоды</span></h1>
-			<img src={journeyArt("budget")} alt=""/>
+			<span aria-hidden="true" className="deal-icon deal-wallet"/>
 		</header>
 		<div className="benefits-grid" role="group" aria-label="Категории скидок">
 			{categories.map(([name, art], i) => {
@@ -14899,134 +14738,45 @@ function Hotels({ setToast, preOpen, onPreDone, trip = null, onBack, onAddStay }
 			})}
 		</div>
 		<section id="hotel-deals" hidden={!hotelsOpen}>
-			<h2>Отели</h2>
-			{hasCodes ? <form className="benefits-form" onSubmit={e=>{e.preventDefault();search();}}>
-				<input aria-label="Город или страна" placeholder="Город или страна" value={pq}
-					onChange={e=>{setPq(e.target.value);setSearched(false);}}/>
+			<h2>Скидки на отели</h2>
+			<form className="benefits-form" onSubmit={e=>{e.preventDefault(); search();}}>
+				<select aria-label="Страна" value={country} onChange={e=>{setCountry(e.target.value);setCity("");reset();}}>
+					<option value="">Выберите страну</option>
+					{countries.map(name=><option key={name}>{name}</option>)}
+				</select>
+				{country && locations.length>0 && <select aria-label="Город" value={city} onChange={e=>{setCity(e.target.value);reset();}}>
+					<option value="">Все города</option>
+					{locations.map(name=><option key={name}>{name}</option>)}
+				</select>}
 				<DateRangeField journey from={pFrom} to={pTo} title="Даты проживания" placeholder="Заезд и выезд" minDate={today} onChange={changePromoDates} style={{minHeight:48,fontSize:15}}/>
+				<input inputMode="numeric" aria-label="Стоимость проживания в рублях" placeholder="Сумма брони, ₽ · необязательно" value={amount} onChange={e=>setAmount(e.target.value.replace(/\D/g,"").slice(0,9))}/>
 				{dateErr && <span role="alert">{dateErr}</span>}
-				<div className="benefits-guests">Гостей
-					<button type="button" aria-label="Уменьшить число гостей" disabled={guests<=1} onClick={()=>setGuests(guests-1)}>−</button>
-					{guests}
-					<button type="button" aria-label="Увеличить число гостей" disabled={guests>=30} onClick={()=>setGuests(guests+1)}>+</button>
-				</div>
-				<button type="submit">Подобрать промокоды</button>
-			</form> : <div className="benefits-note">
-				<img src={journeyArt("tickets")} alt=""/>
-				<div><strong>Проверенных кодов пока нет</strong><p>Цены на жильё можно сравнить на сайтах бронирования.</p></div>
-			</div>}
+				<button type="submit">Найти скидки</button>
+			</form>
+			{!searched && <div className="deal-partners">{Object.entries(providers).map(([id,name])=><span key={id}><ServiceLogo id={id} name={name}/>{name}</span>)}</div>}
+			<div ref={results} aria-live="polite">
+				{searched && <><h3>{city || country} · {ddmm(pFrom)} — {ddmm(pTo)}</h3>
+					{!matches.some(o=>o.code) && <p>Проверенных промокодов на эти даты пока нет.</p>}
+					{[true,false].map(direct=>{
+						const list=matches.filter(o=>!!o.code===direct);
+						return list.length>0 && <div key={String(direct)}>
+							{!direct && <h3>С дополнительными условиями</h3>}
+							{list.map(o=><article key={o.url} className="deal-result">
+								<div><ServiceLogo id={o.id} name={providers[o.id]}/><span>{providers[o.id]}<strong>{o.title}</strong></span></div>
+								{!!o.saving && <b>Возможная экономия ≈ {rub(o.saving)}</b>}
+								<p>{o.terms}</p>
+								{o.code && <button type="button" onClick={()=>copy(o)}>{o.code}<span>Скопировать</span></button>}
+								<a href={o.url} target="_blank" rel="noopener noreferrer">Условия на сайте ↗</a>
+							</article>)}
+						</div>;
+					})}
+				</>}
+			</div>
 			{scoped && <button className="benefits-book" onClick={()=>{
 				setStay(x=>({...x,startDate:pFrom || x.startDate,endDate:pTo || x.endDate}));
 				setBookingOpen(true);
 			}}>+ Добавить бронь в поездку</button>}
-			<h3>Сервисы бронирования</h3>
-			<div className="benefits-sites">
-				{SERVICES.map(s=>{
-					const count = activePromos(s).length;
-					const label = <><ServiceLogo id={s.id} name={s.name}/><span>{s.name}</span></>;
-					return count ? <button key={s.id} onClick={()=>setSvc(s)}>{label}<small>{count} {plural(count,"код","кода","кодов")} ›</small></button>
-						: <a key={s.id} href={sites[s.id]} target="_blank" rel="noopener noreferrer">{label}<span aria-hidden="true">↗</span></a>;
-				})}
-			</div>
-		</section>
-    {promoOpen && <Overlay journey onClose={() => setPromoOpen(false)}><SheetHead title="Скидки под ваши даты" onClose={() => setPromoOpen(false)} /><div style={{
-		fontSize: 12,
-		color: T.subd,
-		marginBottom: 11
-	}}>{pq}{pFrom ? ` · ${ddmm(pFrom)}` : ""}{pTo ? ` — ${ddmm(pTo)}` : ""}</div><div style={{
-		display: "flex",
-		flexDirection: "column",
-		gap: 9,
-		maxHeight: "62vh",
-		overflowY: "auto"
-	}}>{matchedPromos.length ? matchedPromos.map((p) => <div key={`${p.serviceId}:${p.code}`} style={{
-		background: `linear-gradient(135deg,${T.card2},${T.card})`,
-		border: `1px solid ${T.line}`,
-		borderRadius: 16,
-		padding: 12
-	}}><div style={{
-		display: "flex",
-		alignItems: "flex-start",
-		gap: 10
-	}}><ServiceLogo id={p._svc.id} name={p._svc.name} /><div style={{
-		flex: 1,
-		minWidth: 0
-	}}><div style={{
-		fontFamily: "Sora,sans-serif",
-		fontSize: 14,
-		fontWeight: 800,
-		color: T.text
-	}}>{promoHeadline(p)}</div><div style={{
-		fontSize: 12,
-		color: T.subd,
-		marginTop: 3
-	}}>{p._svc.name} · {p.header}</div>{p.endDate && <div style={{
-		fontSize: 12,
-		color: T.subd,
-		marginTop: 4
-	}}>Бронирование до {ddmm(p.endDate)}{p.stayTo ? ` · проживание до ${ddmm(p.stayTo)}` : ""}</div>}</div></div><div style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 8,
-		marginTop: 10,
-		background: "rgba(255,255,255,.035)",
-		border: `1px dashed ${T.line2}`,
-		borderRadius: 11,
-		padding: "8px 10px"
-	}}><span style={{
-		fontFamily: "Sora,sans-serif",
-		fontSize: 13,
-		fontWeight: 900,
-		color: T.cyan,
-		letterSpacing: .7,
-		flex: 1
-	}}>{p.code}</span><span onClick={() => copy(p)} className="press" style={{
-		fontSize: 12,
-		fontWeight: 800,
-		color: T.cyan,
-		cursor: "pointer"
-	}}>Скопировать</span><span onClick={() => openProvider(p._svc, p.refUrl)} className="press" style={{
-		fontSize: 12,
-		fontWeight: 800,
-		color: T.text,
-		cursor: "pointer"
-	}}>Открыть ↗</span></div></div>) : <EmptyState compact image="/graphics/trip-deals.webp" title="Подходящих промокодов пока нет" sub={!promoDestination ? "Попробуйте указать полное название города или страны." : !pFrom || !pTo ? "Укажите даты заезда и выезда — часть скидок действует только в определённый период." : "Попробуйте изменить даты или направление."} />}</div></Overlay>}
-    {svc && <Overlay journey onClose={() => setSvc(null)}><SheetHead title={svc.name} onClose={() => setSvc(null)} /><div style={{
-		display: "flex",
-		flexDirection: "column",
-		gap: 11,
-		maxHeight: "52vh",
-		overflowY: "auto"
-	}}>{activePromos(svc).length ? activePromos(svc).map((p) => <div key={p.code} style={{
-		background: T.card,
-		border: `1px solid ${T.line}`,
-		borderRadius: 14,
-		padding: 11
-	}}><div style={{
-		fontFamily: "Sora,sans-serif",
-		fontSize: 14,
-		fontWeight: 800,
-		color: T.text
-	}}>{promoHeadline(p)}</div><div style={{
-		fontSize: 12,
-		color: T.subd,
-		marginTop: 3
-	}}>{p.header}</div>{(p.country || p.city || p.stayFrom || p.stayTo) && <div style={{ fontSize: 12, color: T.subd, marginTop: 4 }}>{[p.country, p.city, p.stayFrom ? `заезд с ${ddmm(p.stayFrom)}` : null, p.stayTo ? `выезд до ${ddmm(p.stayTo)}` : null].filter(Boolean).join(" · ")}</div>}<div style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 8,
-		marginTop: 9
-	}}><span style={{
-		flex: 1,
-		color: T.cyan,
-		fontFamily: "Sora,sans-serif",
-		fontWeight: 900
-	}}>{p.code}</span><span onClick={() => copy(p)} className="press" style={{
-		fontSize: 12,
-		color: T.cyan,
-		fontWeight: 800,
-		cursor: "pointer"
-	}}>Скопировать</span><span onClick={() => openProvider(svc, p.refUrl)} className="press" style={{ fontSize: 12, color: T.text, fontWeight: 800, cursor: "pointer" }}>Открыть ↗</span></div></div>) : <EmptyState compact image="/graphics/trip-deals.webp" title="Промокодов сейчас нет" sub="Проверьте предложения других партнёров." />}</div>{isReferralUrl(svc.refUrl) && <div style={{ marginTop: 13 }}><Btn onClick={() => openProvider(svc, svc.refUrl)}>Открыть по реферальной ссылке</Btn></div>}</Overlay>}
+			</section>
     {bookingOpen && <Overlay journey onClose={() => setBookingOpen(false)}><SheetHead title="Добавить жильё" onClose={() => setBookingOpen(false)} /><input value={stay.name} onChange={(e) => setStay((x) => ({
 		...x,
 		name: e.target.value
@@ -16444,7 +16194,7 @@ function App() {
 		setFlow(null);
 		setTab(k);
 	}} openServices={() => (trackGoal("services_opened"), setSvcOpen(true))} />;
-	else if (tab === "hotels") main = <Hotels setToast={setToast} preOpen={hotelsPre} onPreDone={() => setHotelsPre(null)} trip={flow && flow.kind === "hotels" ? scopedTrip : null} onBack={() => returnTripFlow("lodging")} onAddStay={(item) => {
+	else if (tab === "hotels") main = <Hotels key={flow?.kind==="hotels" ? scopedTrip?.id : "all"} setToast={setToast} preOpen={hotelsPre} onPreDone={() => setHotelsPre(null)} trip={flow && flow.kind === "hotels" ? scopedTrip : null} onBack={() => returnTripFlow("lodging")} onAddStay={(item) => {
 		if (!scopedTrip) return;
 		updateTrip(scopedTrip.id, (x) => ({
 			...x,

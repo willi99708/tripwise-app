@@ -5,10 +5,9 @@
 }
 .tw-benefits button {font:inherit;color:inherit;border:0;cursor:pointer;background:none;padding:0}
 .tw-benefits button:disabled {cursor:default;opacity:1}
-.tw-benefits button:enabled:active,.benefits-sites a:active {opacity:.78}
+.tw-benefits button:enabled:active,.deal-result a:active {opacity:.78}
 .tw-benefits header {display:flex;align-items:center;justify-content:space-between;min-height:clamp(124px,36vw,155px)}
-.tw-benefits header img {width:33%;max-height:115px;object-fit:contain;transform:rotate(6deg)}
-.tw-benefits h1 {font-size:clamp(24px,7.65vw,32px);letter-spacing:-.04em;line-height:1.08;margin:0}
+.tw-benefits h1 {font:800 clamp(22px,7.1vw,30px)/1.11 Manrope,sans-serif;letter-spacing:-.03em;margin:0}
 .tw-benefits h1 span {color:#a5dbff}
 .tw-benefits .benefits-back {display:flex;align-items:center;gap:6px;text-align:left;min-height:44px;font-size:14px;color:#c5deff;overflow-wrap:anywhere}
 .benefits-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
@@ -29,22 +28,33 @@
 .benefits-sim:after {width:42%;height:38%;top:41%;background:linear-gradient(90deg,transparent 31%,#be7533 31% 36%,transparent 36% 64%,#be7533 64% 69%,transparent 69%),linear-gradient(#ffe79e 45%,#bc752b 45% 52%,#ffcc63 52%);box-shadow:0 2px 2px #553583}
 .tw-benefits h2,.tw-benefits h3 {margin:22px 0 10px;font-size:22px;letter-spacing:-.02em}
 .tw-benefits h3 {font-size:18px}
-.benefits-note,.benefits-form,.benefits-sites {border:1px solid #ffffff21;border-radius:20px;background:#102e4a;overflow:hidden}
-.benefits-note {display:flex;align-items:center;gap:12px;padding:16px 12px;background:linear-gradient(115deg,#163f67,#19364e)}
-.benefits-note img {width:15%}
-.benefits-note p {font-size:14px;color:#c1d7ef;margin:5px 0 0;line-height:1.4}
-.benefits-sites :is(a,button) {display:flex;align-items:center;gap:12px;width:100%;padding:13px 15px;color:inherit;text-decoration:none;font-weight:600}
-.benefits-sites > * + * {border-top:1px solid #ffffff17}
-.benefits-sites > * > :last-child {margin-left:auto;color:#9edfff}
+.benefits-form,.deal-result {border:1px solid #ffffff21;border-radius:20px;background:#102e4a;overflow:hidden}
 .benefits-form {display:grid;gap:8px;padding:12px}
-.benefits-form input {width:100%;border-radius:12px;background:#071e34;color:white;font:inherit;padding:13px;border:1px solid #ffffff30}
+.benefits-form select,.benefits-form input {width:100%;border-radius:12px;background:#071e34;color:white;font:inherit;padding:13px;border:1px solid #ffffff30}
 .benefits-form input::placeholder {color:#bfd3eb}
-.benefits-guests {display:flex;align-items:center;gap:14px}
-.benefits-guests button {background:#224563;width:44px;height:44px;border-radius:13px;font-size:20px}
-.benefits-guests button:first-child {margin-left:auto}
-.benefits-guests button:disabled {opacity:.45}
 .tw-benefits .benefits-book,.benefits-form button[type=submit] {margin-top:10px;width:100%;background:#f6efde;color:#031c33;min-height:48px;font-weight:700;border-radius:15px}
 @media(max-width:359px){
   .tw-benefits .benefits-grid button {padding:8px 5px;gap:4px;min-height:70px}
   .benefits-grid img,.benefits-sim {width:32px}
 }
+.deal-icon {display:block;flex:none;width:46px;aspect-ratio:1;background:url(/graphics/hotel-deals.webp) 0 0/200% 200% no-repeat}
+.deal-wallet {width:35%;max-width:136px}
+.deal-yandex {background-position:right top}
+.deal-ostrovok {background-position:left bottom}
+.deal-tripcom {background-position:right bottom}
+.tw-benefits h1 span {background:linear-gradient(100deg,#adc5ff,#86e4ff);background-clip:text;-webkit-background-clip:text;color:transparent}
+.tw-benefits .benefits-grid button[aria-expanded=false] {border-color:#75c7cf;background:linear-gradient(110deg,#10476d,#07585e)}
+.benefits-form select,.benefits-form input {min-height:48px;font-size:16px;color-scheme:dark}
+.benefits-form [role=alert] {color:#ffbfbc;font-size:14px}
+.deal-partners {display:flex;justify-content:space-evenly;text-align:center;gap:6px;color:#c8def4;font-size:12px;margin-top:14px}
+.deal-partners>span {flex:1;min-width:0}
+.deal-partners .deal-icon {margin:0 auto 4px}
+.tw-benefits [aria-live] {scroll-margin-top:86px}
+.deal-result {padding:15px;margin-bottom:10px}
+.deal-result>div {display:flex;gap:10px;align-items:center;color:#c8def4;font-size:13px}
+.deal-result strong {display:block;color:white;font-size:17px;margin-top:3px}
+.deal-result b {display:block;color:#84f8d9;margin-top:10px}
+.deal-result p {color:#d6e5f6;font-size:14px;line-height:1.45;margin:10px 0 2px}
+.deal-result button {display:flex;width:100%;align-items:center;justify-content:space-between;background:#f6efde;color:#071e34;font-weight:750;min-height:46px;padding:0 12px;border-radius:14px;margin-top:12px}
+.deal-result button span {font-size:13px}
+.deal-result a {display:inline-flex;align-items:center;color:#a7deff;min-height:44px;text-decoration:none;font-size:14px}
