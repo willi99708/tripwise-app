@@ -26,3 +26,7 @@ export function hotelOffers({country,city,from,to,today,amount}) {
     && nights>=(o.nights||1)).map(o=>({...o,saving:amount>0 && o.rate ? Math.min(o.cap||Infinity,Math.floor(amount*o.rate)):0}))
     .sort((a,b)=>Number(!!b.code)-Number(!!a.code)||b.saving-a.saving);
 }
+
+export function providerOffers(id,today){
+  return offers.filter(o=>o.id===id && today<=(o.bookUntil||"2027-01-09") && (!o.stayTo||today<o.stayTo));
+}

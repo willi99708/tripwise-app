@@ -1,5 +1,6 @@
+import "./documents.css";
 import "./deals.css";
-import {hotelOffers,providers} from "./domain/hotel-offers.js";
+import {hotelOffers,providers,providerOffers} from "./domain/hotel-offers.js";
 import "./flights.css";
 import {cities,cityCode,pilot,assemble,selectOffers} from "./domain/planner.js";
 import "./home.css";
@@ -2417,7 +2418,7 @@ function BottomNav({ tab, setTab, bottomStr = "0px" }) {
 			padding: "1px 0 0",
 			color: active ? HOME_T.pink : HOME_T.subDim
 		}}>
-        <img className="tw-nav-art" src={atlasArt("tab-"+index)+"?v=2"} alt=""/>
+        {k==="hotels"?<span className="tw-nav-art kit-art kit-tag" aria-hidden="true"/>:<img className="tw-nav-art" src={atlasArt("tab-"+index)+"?v=2"} alt=""/>}
         <span style={{fontSize:"clamp(10px,2.95vw,12px)",fontWeight:active?700:500,color:active?"#ffffff":"#c7cfe0"}}>{label}</span>
       </button>;
     })}
@@ -3477,7 +3478,7 @@ function Empty({ onEdit, children }) {
 	}}>{children}</div> : <EmptyState image="/graphics/trip-flights.webp" title="Подходящего маршрута пока нет" sub="Измените даты, аэропорты или количество пассажиров — текущий поиск останется сохранён." action="Изменить параметры" onAction={onEdit} />;
 }
 function ServiceLogo({id,name}) {
-	return <span role="img" aria-label={name} className={"deal-icon deal-"+id}/>;
+	return <span aria-hidden="true" className={"deal-icon deal-"+id}/>;
 }
 function AirlineLogo({ code }) {
 	const colors = [
@@ -3711,12 +3712,12 @@ function ProfileDataEditor({ profile, onSave, onClose }) {
 	}}>Как в загранпаспорте</div>
     <div style={{
 		display: "grid",
-		gridTemplateColumns: "1fr 1fr",
+		gridTemplateColumns: "repeat(2,minmax(0,1fr))",
 		gap: 9
 	}}>{row("surname", "Фамилия", "text", "IVANOV")}{row("given", "Имя", "text", "IVAN")}</div>
     <div style={{
 		display: "grid",
-		gridTemplateColumns: "1fr 1fr",
+		gridTemplateColumns: "repeat(2,minmax(0,1fr))",
 		gap: 9
 	}}>{row("dob", "Дата рождения", "date")}{<div style={{ marginBottom: 11 }}><div style={{
 		fontSize: 12,
@@ -3734,13 +3735,13 @@ function ProfileDataEditor({ profile, onSave, onClose }) {
 	}}>Дом и контакты</div>
     <div style={{
 		display: "grid",
-		gridTemplateColumns: "1fr 1fr",
+		gridTemplateColumns: "repeat(2,minmax(0,1fr))",
 		gap: 9
 	}}>{row("homeCity", "Родной город", "text", "Москва")}{row("homeCountry", "Страна проживания", "text", "Россия")}</div>
     {row("homeAddr", "Адрес проживания", "text", "Москва, ...")}
     <div style={{
 		display: "grid",
-		gridTemplateColumns: "1fr 1fr",
+		gridTemplateColumns: "repeat(2,minmax(0,1fr))",
 		gap: 9
 	}}>{row("email", "Email", "email")}{row("phone", "Телефон", "tel", "+7…")}</div>
     <div style={{
@@ -3752,7 +3753,7 @@ function ProfileDataEditor({ profile, onSave, onClose }) {
 	}}>Работа и настройки</div>
     <div style={{
 		display: "grid",
-		gridTemplateColumns: "1fr 1fr",
+		gridTemplateColumns: "repeat(2,minmax(0,1fr))",
 		gap: 9
 	}}>{row("occupation", "Должность", "text", "Business Analyst")}{row("employer", "Место работы", "text", "Компания")}</div>
     <div style={{
@@ -7061,7 +7062,7 @@ function autofillFrom(cfg, trips) {
 		if (!f.src) continue;
 		const [scope, key] = f.src.split(".");
 		const v = scope === "profile" ? prof[key] : scope === "trip" ? trip[key] : null;
-		if (v) out[f.k] = v;
+		if (v) out[f.k] = String(v);
 	}
 	return out;
 }
@@ -7092,10 +7093,10 @@ function DocWizard({ doc, onClose, setToast, savedId, onSaved, fullScreen = fals
 			const rid = savedId || doc.id + "-" + Date.now().toString(36);
 			const rec = {
 				id: rid,
-				docKey: doc.id,
+				docKey: doc.recordKey || doc.id, schemaId:doc.id,
 				name: doc.name,
 				country: doc.country || "",
-				tripId: tripContext && tripContext.id || null,
+				tripId: tripContext?.id || saved?.tripId || null,
 				ans: {},
 				status,
 				kind: "request",
@@ -7104,8 +7105,9 @@ function DocWizard({ doc, onClose, setToast, savedId, onSaved, fullScreen = fals
 			const i = list.findIndex((d) => d.id === rid);
 			if (i >= 0) list[i] = rec;
 			else list.unshift(rec);
-			store.set("mydocs", list);
+			if(!store.set("mydocs",list)){setToast("Не удалось сохранить документ на устройстве");return false;}
 			onSaved && onSaved(rec);
+			return true;
 		} catch (e) {
 			console.warn("[TripWiseAI] request doc save failed", e);
 		}
@@ -7116,8 +7118,10 @@ function DocWizard({ doc, onClose, setToast, savedId, onSaved, fullScreen = fals
 		if (saved && saved.ans) return saved.ans;
 		return cfg ? autofillFrom(cfg, tripContext ? [tripContext] : []) : {};
 	});
-	const [stepIdx, setStepIdx] = useState(saved && saved.stepIdx ? saved.stepIdx : 0);
-	const [mode, setMode] = useState(saved && saved.status === "ready" ? "result" : "form");
+	const [stepIdx, setStepIdx] = useState(Math.max(0,Math.min(saved?.stepIdx||0,(cfg?.steps.length||1)-1)));
+	const [mode, setMode] = useState(saved && saved.status === "ready" && cfg && !visibleFields(cfg,ans).some(f=>validateDocumentField(f,ans)) ? "result" : "form");
+	const wizardAnchor=useRef(null);
+	useEffect(()=>{const panel=wizardAnchor.current?.closest("[role=dialog]");if(panel)panel.scrollTop=0;},[stepIdx,mode]);
 	const [editing, setEditing] = useState({});
 	const [touched, setTouched] = useState({});
 	const [focusF, setFocusF] = useState(null);
@@ -7131,7 +7135,8 @@ function DocWizard({ doc, onClose, setToast, savedId, onSaved, fullScreen = fals
 		if (exportBusy) return;
 		setExportBusy(true);
 		setExportResult(null);
-		const signature = JSON.stringify([doc.id, ans]);
+		const answers=Object.fromEntries(visibleFields(cfg,ans).filter(f=>ans[f.k]!=null).map(f=>[f.k,String(ans[f.k])]));
+		const signature = JSON.stringify([doc.id,answers,delivery]);
 		if (!exportAttempt.current || exportAttempt.current.signature !== signature) exportAttempt.current = {
 			signature,
 			id: "doc-" + (crypto.randomUUID?.() || Date.now().toString(36))
@@ -7139,7 +7144,7 @@ function DocWizard({ doc, onClose, setToast, savedId, onSaved, fullScreen = fals
 		try {
 			const result = await sharedApi("export-document", {
 				docId: doc.id,
-				answers: ans,
+				answers,
 				formats: format ? [format] : ["pdf", "docx"],
 				delivery,
 				requestId: exportAttempt.current.id
@@ -7150,6 +7155,7 @@ function DocWizard({ doc, onClose, setToast, savedId, onSaved, fullScreen = fals
 				throw Error("incomplete receipt");
 			}
 			if (receipt.error==="timeout") receipt.error=delivery==="telegram"?"Доставка не подтверждена. Проверьте чат, прежде чем повторять отправку.":"Скачивание заняло слишком долго. Повторите попытку.";
+			trackGoal("document_export_result",{delivery,format:format||"both",ok:!!result.ok});
 			setExportResult({ ...receipt, files: files.map(({ format, name, sent, status }) => ({ format, name, sent, status })) });
 			if (delivery === "download" && result.ok) {
 				if (!files.length || files.some(f => !f.base64 || !f.name)) throw Error("missing download");
@@ -7177,7 +7183,7 @@ function DocWizard({ doc, onClose, setToast, savedId, onSaved, fullScreen = fals
 		const copyTpl = async () => {
 			await copyText(rq.template || "") ? setToast("Шаблон скопирован") : setToast("Не удалось скопировать");
 		};
-		return <Wrap onClose={onClose}><SheetHead title={rq.name} onClose={onClose} />
+		return <Wrap journey onClose={onClose}><SheetHead title={rq.name} onClose={onClose} /><DownloadTemplates id={doc.id}/>
       <div style={{
 			maxHeight: "64vh",
 			overflowY: "auto",
@@ -7323,7 +7329,7 @@ function DocWizard({ doc, onClose, setToast, savedId, onSaved, fullScreen = fals
 		}}>{checkIsStale(rq.checked) ? "Проверка устарела: " : "Требования проверены "}{rq.checked}. Перед подачей сверьтесь с сайтом консульства — правила меняются.</div>
       </div>
       <div onClick={() => {
-			persistRequest("ready");
+			if(!persistRequest("ready"))return;
 			onClose();
 			setToast("Отмечено как готовое");
 		}} className="press" style={{
@@ -7339,7 +7345,7 @@ function DocWizard({ doc, onClose, setToast, savedId, onSaved, fullScreen = fals
 		}}>Документ получен</div>
     </Wrap>;
 	}
-	if (!cfg) return <Wrap onClose={onClose}><SheetHead title={doc.name} onClose={onClose} />
+	if (!cfg) return <Wrap journey onClose={onClose}><SheetHead title={doc.name} onClose={onClose} />
     <div style={{
 		fontSize: 13,
 		color: T.subd,
@@ -7362,10 +7368,10 @@ function DocWizard({ doc, onClose, setToast, savedId, onSaved, fullScreen = fals
 			const list = store.get("mydocs", []);
 			const rec = {
 				id: docId,
-				docKey: doc.id,
+				docKey: doc.recordKey || doc.id, schemaId:doc.id,
 				name: doc.name,
 				country: doc.country || cfg.country || "",
-				tripId: tripContext && tripContext.id || null,
+				tripId: tripContext?.id || saved?.tripId || null,
 				ans: nextAns,
 				status,
 				stepIdx: si == null ? stepIdx : si,
@@ -7374,8 +7380,9 @@ function DocWizard({ doc, onClose, setToast, savedId, onSaved, fullScreen = fals
 			const i = list.findIndex((d) => d.id === docId);
 			if (i >= 0) list[i] = rec;
 			else list.unshift(rec);
-			store.set("mydocs", list);
+			if(!store.set("mydocs",list)){setToast("Не удалось сохранить документ на устройстве");return false;}
 			onSaved && onSaved(rec);
+			return true;
 		} catch (e) {
 			console.warn("[TripWiseAI] doc save failed", e);
 		}
@@ -7394,7 +7401,7 @@ function DocWizard({ doc, onClose, setToast, savedId, onSaved, fullScreen = fals
 		setStepIdx(n);
 		persist(ans, "draft", n);
 	};
-	const WizardHead = ({ title, back = onClose }) => <div style={{
+	const WizardHead = ({ title, back = onClose }) => <div ref={wizardAnchor} style={{
 		display: "flex",
 		alignItems: "center",
 		gap: 8,
@@ -7701,7 +7708,7 @@ function DocWizard({ doc, onClose, setToast, savedId, onSaved, fullScreen = fals
   </>;
 	if (mode === "result") {
 		const ready = allVisible.filter((f) => ans[f.k]);
-		return <Wrap onClose={onClose}><WizardHead title="Данные подготовлены" back={() => setMode("form")} />
+		return <Wrap journey onClose={onClose}><WizardHead title="Данные подготовлены" back={() => setMode("form")} />
       <div style={{
 			maxHeight: "62vh",
 			overflowY: "auto",
@@ -7821,7 +7828,7 @@ function DocWizard({ doc, onClose, setToast, savedId, onSaved, fullScreen = fals
     </Wrap>;
 	}
 	if (mode === "review") {
-		return <Wrap onClose={onClose}><WizardHead title="Проверка документа" back={() => setMode("form")} />
+		return <Wrap journey onClose={onClose}><WizardHead title="Проверка документа" back={() => setMode("form")} />
       <div style={{
 			maxHeight: "62vh",
 			overflowY: "auto",
@@ -7881,10 +7888,13 @@ function DocWizard({ doc, onClose, setToast, savedId, onSaved, fullScreen = fals
 		}}>Назад</div>
         <div onClick={() => {
 			if (problems.length) {
-				setTouched(Object.fromEntries(reqAll.map((f) => [f.k, true])));
-				return setToast("Остались незаполненные поля");
+				setTouched(Object.fromEntries(problems.map(({f})=>[f.k,true])));
+				setMode("form");
+				goStep(steps.findIndex(st=>st.id===problems[0].f.stepId));
+				return setToast(problems[0].f.label+" — "+problems[0].err);
 			}
 			setMode("result");
+			trackGoal("document_answers_ready");
 			persist(ans, "ready");
 		}} className="press" style={{
 			flex: 1.3,
@@ -7897,13 +7907,18 @@ function DocWizard({ doc, onClose, setToast, savedId, onSaved, fullScreen = fals
 			fontSize: 13,
 			fontWeight: 800,
 			cursor: "pointer"
-		}}>Сформировать</div>
+		}}>{problems.length?"Исправить ошибки":"Сформировать"}</div>
       </div>
     </Wrap>;
 	}
 	const last = stepIdx >= steps.length - 1;
-	return <Wrap onClose={onClose}>
+	return <Wrap journey onClose={onClose}>
     <WizardHead title={cfg.title} back={() => stepIdx === 0 ? onClose() : goStep(stepIdx - 1)} />
+    {stepIdx===0 && <>
+      <DownloadTemplates id={doc.id}/>
+      <p className="doc-guide">{tripContext?.title ? "Поездка «"+tripContext.title+"». " : ""}Черновик хранится на этом устройстве. Заполнение не отправляет анкету в ведомство.</p>
+      {cfg.officialUrl && <a className="doc-official" href={cfg.officialUrl} target="_blank" rel="noopener noreferrer">Открыть официальный ресурс ↗</a>}
+    </>}
     <div style={{ marginBottom: 12 }}>
       <div style={{
 		display: "flex",
@@ -7942,7 +7957,7 @@ function DocWizard({ doc, onClose, setToast, savedId, onSaved, fullScreen = fals
 	}}>Заполнено {filledReq.length} из {reqAll.length} обязательных полей</div>
     </div>
     <div style={{
-		maxHeight: fullScreen ? "calc(100dvh - 210px)" : "62vh",
+		maxHeight: fullScreen ? "none" : "62vh",
 		overflowY: "auto",
 		overflowX: "hidden",
 		overscrollBehavior: "contain",
@@ -8026,7 +8041,7 @@ const tripDocs = (t) => {
       const country=point.country.trim(), transit=point.kind==="transit";
       const rules=visaRulesRemote()[country]||DOC_MATRIX[country];
       const list=transit||!rules?[{id:"entry",name:transit?"Проверить условия транзита":"Проверить документы для въезда",required:true,E:9999,P:0}]:tripDocs({...bare,docsExtra:[],country,destinationCountry:country,domestic:!!t.originCountry&&t.originCountry===country});
-      for(const d of list)result.push({...d,sourceId:d.id,country,entry:point.from||t.df,id:(point.id+"_"+d.id).slice(0,64),name:point.city+" · "+d.name});
+      for(const d of list)result.push({...d,sourceId:d.id,pointId:point.id,country,entry:point.from||t.df,id:(point.id+"_"+d.id).slice(0,64),name:point.city+" · "+d.name});
     }
     return result;
   }
@@ -8051,7 +8066,8 @@ const tripDocs = (t) => {
 		}
 	})) : null;
 	const base = domestic ? [] : remoteDocs || DOC_MATRIX[t.country] || DOC_BASE;
-	const extra = (t.docsExtra || []).map((id) => ALL_DOCS.find((x) => x.id === id)).filter((x) => x && !base.some((b) => b.id === x.id));
+	const extra = (t.docsExtra || []).map(id=>ALL_DOCS.find(x=>x.id===id)||templateDocs.find(x=>x.id===id))
+    .filter(x=>x&&!base.some(b=>schemaKey(b.id)===schemaKey(x.id))).map(d=>({...d,country:t.country}));
 	return [...base, ...extra];
 };
 const docInfoFor = (doc) => {
@@ -10121,7 +10137,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 		endDate: b
 	}))} />{kind === "transport" && <div style={{
 		display: "grid",
-		gridTemplateColumns: "1fr 1fr",
+		gridTemplateColumns: "repeat(2,minmax(0,1fr))",
 		gap: 7,
 		marginTop: 7
 	}}><input type="time" value={form.startTime || ""} onChange={(e) => setForm((x) => ({
@@ -11396,7 +11412,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 		fontFamily: "Manrope,sans-serif"
 	}} /><div style={{
 		display: "grid",
-		gridTemplateColumns: "1fr 1fr",
+		gridTemplateColumns: "repeat(2,minmax(0,1fr))",
 		gap: 8,
 		marginTop: 9
 	}}><label style={{
@@ -11434,7 +11450,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 		marginTop: 10
 	}}>Ориентир бюджета на человека</div><div style={{
 		display: "grid",
-		gridTemplateColumns: "1fr 1fr",
+		gridTemplateColumns: "repeat(2,minmax(0,1fr))",
 		gap: 8,
 		marginTop: 5
 	}}><input inputMode="decimal" value={pubForm.budgetMin} onChange={(e) => setPubForm((f) => ({
@@ -11681,7 +11697,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 		marginBottom: 10
 	}}>Выберите, что добавить в общий план.</div><div style={{
 		display: "grid",
-		gridTemplateColumns: "1fr 1fr",
+		gridTemplateColumns: "repeat(2,minmax(0,1fr))",
 		gap: 8
 	}}>{[
 		["tickets","Перелёт"],
@@ -11785,7 +11801,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 		color: "#b7cde3",
 		lineHeight: 1.45,
 		marginBottom: 10
-	}}>Один рейс — прямой перелёт. Несколько рейсов — единый journey с пересадками. CA-754, CA754 и CA 754 нормализуются одинаково.</div>{journeyLegs.map((leg, i) => <div key={i} style={{
+	}}>Укажите номер рейса и местную дату вылета. Для каждого следующего рейса добавьте пересадку.</div>{journeyLegs.map((leg, i) => <div key={i} style={{
 		background: "#0a2947",
 		border: `1px solid ${T.line}`,
 		borderRadius: 12,
@@ -11795,11 +11811,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 		fontSize: 12,
 		color: "#b7cde3",
 		marginBottom: 6
-	}}>{i === 0 ? "Рейс" : `Рейс после пересадки ${i}`}</div><div style={{
-		display: "grid",
-		gridTemplateColumns: "1fr 130px",
-		gap: 7
-	}}><input value={leg.flightNumber} onChange={(e) => setJourneyLegs((a) => a.map((x, j) => j === i ? {
+	}}>{i === 0 ? "Рейс" : `Рейс после пересадки ${i}`}</div><div className="jr-leg-fields"><input aria-label="Номер рейса" value={leg.flightNumber} onChange={(e) => setJourneyLegs((a) => a.map((x, j) => j === i ? {
 		...x,
 		flightNumber: e.target.value.toUpperCase()
 	} : x))} placeholder="CA-754" style={{
@@ -11810,7 +11822,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 		color: T.text,
 		outline: "none",
 		textTransform: "uppercase"
-	}} /><input type="date" value={leg.date} onChange={(e) => setJourneyLegs((a) => a.map((x, j) => j === i ? {
+	}} /><input aria-label="Дата вылета рейса" type="date" value={leg.date} onChange={(e) => setJourneyLegs((a) => a.map((x, j) => j === i ? {
 		...x,
 		date: e.target.value
 	} : x))} style={{
@@ -11967,11 +11979,11 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 		}} /><span style={{
 			fontSize: 12.5,
 			color: T.sub
-		}}>{rq}</span></div>)}</>}<div onClick={() => {
-			if (supported) {
-				setDocWizard({...docOpen,id:docOpen.sourceId||docOpen.id});
+		}}>{rq}</span></div>)}</>}{supported && <div onClick={() => {
+			trackGoal("document_form_open",{trip:true,resume:!!localDocRecord(t.id,docOpen.id)});
+				setDocWizard({...docOpen,recordKey:docOpen.id,id:docOpen.sourceId||docOpen.id});
 				setDocOpen(null);
-			} else setToast("Мастер для этого документа появится позже");
+			
 		}} className="press" style={{
 			marginTop: 12,
 			textAlign: "center",
@@ -11983,7 +11995,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 			fontSize: 13.5,
 			fontWeight: 800,
 			cursor: supported ? "pointer" : "default"
-		}}>Заполнить с помощником {!supported && "· скоро"}</div>{links.length > 0 && <div style={{ marginTop: 12 }}>{links.map((l) => <div key={l.label} onClick={() => window.open(l.url, "_blank")} style={{
+		}}>{REQUEST_DOCS[docOpen.sourceId||docOpen.id]?"Как получить документ":"Открыть анкету"}</div>}{links.length > 0 && <div style={{ marginTop: 12 }}>{links.map((l) => <div key={l.label} onClick={() => window.open(l.url, "_blank")} style={{
 			display: "flex",
 			padding: "9px 0",
 			borderTop: `1px solid ${T.line}`,
@@ -12004,8 +12016,8 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 			cursor: "pointer"
 		}}>{myDone ? "✓ Мой документ готов" : "Отметить мой документ готовым"}</div>}</Overlay>;
 	})()}
-    {docWizard && <DocWizard doc={docWizard} fullScreen tripContext={t} onClose={() => setDocWizard(null)} setToast={setToast} savedId={(localDocRecord(t.id, docWizard.id) || {}).id || null} onSaved={(rec) => {
-		if (rec && rec.kind === "request" && rec.status === "ready" && viewerTraveler) setTravelerDoc(viewerTraveler, docWizard, true);
+    {docWizard && <DocWizard doc={docWizard} fullScreen tripContext={docTripContext(t,docWizard)} onClose={() => setDocWizard(null)} setToast={setToast} savedId={(localDocRecord(t.id, docWizard.recordKey||docWizard.id) || {}).id || null} onSaved={(rec) => {
+		if (rec && rec.kind === "request" && rec.status === "ready" && viewerTraveler) setTravelerDoc(viewerTraveler, {...docWizard,id:docWizard.recordKey||docWizard.id}, true);
 	}} />}
     {confirmDanger && <ConfirmSheet title={confirmDanger.title} text={confirmDanger.text} danger confirmLabel={confirmDanger.label || "Подтвердить"} onClose={() => setConfirmDanger(null)} onConfirm={() => {
 		const c = confirmDanger;
@@ -12417,7 +12429,7 @@ function PublicFilters({ filters, setFilters, countries, onClose, onReset }) {
 		margin: "12px 0 6px"
 	}}>Возраст, который подходит организатору</div><div style={{
 		display: "grid",
-		gridTemplateColumns: "1fr 1fr",
+		gridTemplateColumns: "repeat(2,minmax(0,1fr))",
 		gap: 8
 	}}><input inputMode="numeric" placeholder="от" value={filters.ageMin} onChange={(e) => set("ageMin", e.target.value.replace(/\D/g, ""))} style={inp} /><input inputMode="numeric" placeholder="до" value={filters.ageMax} onChange={(e) => set("ageMax", e.target.value.replace(/\D/g, ""))} style={inp} /></div>
     <div style={{
@@ -12444,7 +12456,7 @@ function PublicFilters({ filters, setFilters, countries, onClose, onReset }) {
 		"USD"
 	].map((c) => <option key={c}>{c}</option>)}</select><div style={{
 		display: "grid",
-		gridTemplateColumns: "1fr 1fr",
+		gridTemplateColumns: "repeat(2,minmax(0,1fr))",
 		gap: 8
 	}}><input inputMode="decimal" placeholder="от" value={filters.budgetMin} onChange={(e) => set("budgetMin", e.target.value.replace(/[^\d.,]/g, "").replace(",", "."))} style={inp} /><input inputMode="decimal" placeholder="до" value={filters.budgetMax} onChange={(e) => set("budgetMax", e.target.value.replace(/[^\d.,]/g, "").replace(",", "."))} style={inp} /></div>
     <div style={{
@@ -13250,7 +13262,7 @@ function ServiceGrid({ setToast }) {
 	return <>
     <div style={{
 		display: "grid",
-		gridTemplateColumns: "1fr 1fr",
+		gridTemplateColumns: "repeat(2,minmax(0,1fr))",
 		gap: 10
 	}}>
       {small.map((s) => <div key={s.id} onClick={() => go(s)} className="press" style={{
@@ -13373,118 +13385,85 @@ function ServiceGrid({ setToast }) {
 	}}>Услуги оказывают партнёры — переход по кнопке</div>
   </>;
 }
-function Docs({ trips, onOpenTrip, onCreateTrip, onAddDocToTrip, preOpenDoc, onPreDone, setToast }) {
-	const [mode, setMode] = useState("home");
-	const [country, setCountry] = useState(null);
-	const [cq, setCq] = useState("");
-	const [adults, setAdults] = useState(1);
-	const [kidsAges, setKidsAges] = useState([]);
-	const kids = kidsAges.length > 0;
-	const [kitSel, setKitSel] = useState([]);
-	const [df, setDf] = useState("");
-	const [cc, setCc] = useState(() => store.get("citizenship", "RU"));
-	const [q, setQ] = useState("");
-	const [doc, setDoc] = useState(null);
-	const [addOpen, setAddOpen] = useState(false);
-	const [searchOpen, setSearchOpen] = useState(false);
-	const [wiz, setWiz] = useState(null);
-	const [resumeId, setResumeId] = useState(null);
-	const [, forceRefresh] = useState(0);
-	useEffect(() => {
-		if (preOpenDoc) {
-			const dd = ALL_DOCS.find((x) => x.id === preOpenDoc);
-			if (dd) setDoc({
-				...dd,
-				_fromTrip: true
-			});
-			onPreDone && onPreDone();
-		}
-	}, [preOpenDoc]);
-	const [purpose, setPurpose] = useState("tourism");
-	const countries = visaCountries().filter((c) => c !== "Европа (Шенген)").sort((a, b) => a.localeCompare(b, "ru"));
-	const POPULAR_C = [
-		"Япония",
-		"Китай",
-		"Таиланд",
-		"Индонезия",
-		"Европа (Шенген)",
-		"ОАЭ"
-	];
-	const cCfg = country ? countryCfg(country) : null;
-	const cVisa = country ? visaInfoFor(country) : null;
-	useEffect(() => {
-		if (country) setPurpose(cCfg && cCfg.entryMode === "none" ? "none" : cCfg && cCfg.defaultPurpose || "tourism");
-	}, [country]);
-	const linkedTrip = country ? (trips || []).find((t) => t.country === country) : null;
-	const found = q.trim().length >= 2 ? ALL_DOCS.filter((x) => (x.name + " " + x.country + " " + (x.kw || "")).toLowerCase().includes(q.trim().toLowerCase())).slice(0, 6) : [];
-	const popular = [
-		"tdac",
-		"evisa_id",
-		"schengen",
-		"eta"
-	].map((id) => ALL_DOCS.find((x) => x.id === id)).filter(Boolean);
-	const inputSt = {
-		width: "100%",
-		background: T.card,
-		border: `1px solid ${T.line}`,
-		borderRadius: 12,
-		padding: "11px 12px",
-		color: T.text,
-		fontSize: 14,
-		outline: "none",
-		boxSizing: "border-box",
-		colorScheme: "dark"
-	};
-	const timingText = (dd) => {
-		if (df) {
-			const st = docStatus(dd, df);
-			return <TimeBadge st={st} />;
-		}
-		const parts = [];
-		if (dd.E < 9999) parts.push(`не раньше чем за ${dd.E} дн.`);
-		if (dd.P > 0) parts.push(`оформляется ~${dd.P} дн.`);
-		return parts.length ? <span style={{
-			fontSize: 12,
-			color: T.subd,
-			whiteSpace: "nowrap"
-		}}>{parts.join(" · ")}</span> : null;
-	};
-	const DocRow = ({ dd, dim }) => {
-		const info = docInfoFor(dd);
-		return <div onClick={() => setDoc(dd)} className="press" style={{
-			display: "flex",
-			alignItems: "center",
-			gap: 10,
-			padding: "11px 0",
-			borderTop: `1px solid ${T.line}`,
-			cursor: "pointer"
-		}}>
-      <div style={{
-			width: 32,
-			height: 32,
-			borderRadius: 10,
-			background: T.violet + "1a",
-			display: "grid",
-			placeItems: "center",
-			flexShrink: 0
-		}}><Icon d={I.doc} size={15} color={dim ? T.subd : T.violet} /></div>
-      <div style={{
-			flex: 1,
-			minWidth: 0
-		}}><div style={{
-			fontSize: 13,
-			fontWeight: 600,
-			color: dim ? T.subd : T.text,
-			lineHeight: 1.25
-		}}>{dd.name}</div><div style={{
-			fontSize: 12,
-			color: T.subd
-		}}>{DOC_TYPE_LABEL[info.type] || ""}</div></div>
-      {timingText(dd)}
-      <Icon d={I.chevR} size={14} color={T.subd} />
-    </div>;
-	};
-	const createTripFromKit = (c) => {
+const schemaKey = key => ({jvisa:"jp_form",tz_evisa:"tz_visa"}[key] || key);
+const templateDocs = [
+ ...Object.entries(DOC_CONFIGS).map(([id,c])=>({id,name:c.title,country:c.country,kw:DOC_KW[id]||""})),
+ ...Object.values(REQUEST_DOCS)
+];
+function DownloadTemplates({id}) {
+ const key=schemaKey(id);
+ if(!Object.hasOwn(DOC_CONFIGS,key) && !REQUEST_DOCS[key]?.template)return null;
+ return <div className="doc-files">
+  <span>{REQUEST_DOCS[key]?"Скачать образец":"Скачать пустой лист для подготовки"}</span>
+  {["pdf","docx"].map(ext=><a key={ext} href={"/forms/"+key+"."+ext} download target="_blank" rel="noopener noreferrer" onClick={()=>trackGoal("document_template_click",{format:ext})}>{ext==="pdf"?"PDF ↓":"Word ↓"}</a>)}
+ </div>;
+}
+function docTripContext(t,d){
+ if(!t)return null;
+ const stop=itinerary(t).find(p=>d?.pointId ? p.id===d.pointId : p.kind==="main");
+ return {...t,country:stop?.country||t.country,df:stop?.from||d?.entry||t.df,dt:stop?.to||(stop&&stop.kind!=="main"?"":t.dt)};
+}
+function Docs({ trips=[], onOpenTrip, onCreateTrip, onAddDocToTrip, preOpenDoc, onPreDone, setToast, initialTrip }) {
+ const [mode,setMode]=useState("home"), [country,setCountry]=useState(null);
+ const [adults,setAdults]=useState(1),[kidsAges,setKidsAges]=useState([]),kids=kidsAges.length>0;
+ const [df,setDf]=useState(""),[kitSel,setKitSel]=useState([]);
+ const [q,setQ]=useState(""), [doc,setDoc]=useState(null), [addOpen,setAddOpen]=useState(false);
+ const [wiz,setWiz]=useState(null),[resumeId,setResumeId]=useState(null),[,forceRefresh]=useState(0);
+ const [tripId,chooseTrip]=useState(initialTrip?.id||""),[library,setLibrary]=useState(false);
+ const [showHistory,setHistory]=useState(false);
+ const [citizen,setCitizen]=useState("");
+ const root=useRef(null);
+ useEffect(()=>{root.current?.parentElement?.scrollTo?.(0,0);},[mode]);
+ const linkedTrip=trips.find(t=>String(t.id)===String(tripId));
+ const countries=visaCountries().filter(c=>c!=="Европа (Шенген)").sort((a,b)=>a.localeCompare(b,"ru"));
+ const cCfg=country?countryCfg(country):null;
+ const mine=[...store.get("mydocs",[])].sort((a,b)=>b.updatedAt-a.updatedAt);
+ const byId=id=>templateDocs.find(x=>x.id===schemaKey(id))||ALL_DOCS.find(x=>x.id===id);
+ const openItem=(item,t=null,record=null)=>{
+  const id=item.sourceId||item.id, key=item.recordKey||item.id;
+  if(!docConfig(id)&&!REQUEST_DOCS[id]){setDoc({...item,_fromTrip:!!t,entry:item.entry||t?.df});return;}
+  const last=record||localDocRecord(t?.id,key);
+  const ctx=docTripContext(t,item)||(mode==="kit"&&df?{df,country}:null);
+  trackGoal("document_form_open",{resume:!!last,trip:!!t});
+  setResumeId(last?.id||null);
+  setWiz({...item,id,recordKey:key,country:ctx?.country||item.country,context:ctx});
+  setDoc(null);
+ };
+ useEffect(()=>{
+  if(!preOpenDoc)return;
+  const item=(initialTrip&&tripDocs(initialTrip).find(d=>d.id===preOpenDoc))||byId(preOpenDoc);
+  if(item)openItem({...item,_fromTrip:true},initialTrip);
+  onPreDone?.();
+ },[preOpenDoc]);
+ const resume=d=>{
+  const t=trips.find(x=>x.id===d.tripId);
+  const item=(t&&tripDocs(t).find(x=>x.id===d.docKey))||byId(d.schemaId||d.docKey)||{id:d.docKey};
+  openItem({...item,name:d.name,country:d.country,recordKey:d.docKey},t,d);
+ };
+ 
+ const kitIds=[...new Set([...kitSel,...(cCfg?.items||[]).filter(it=>docConfig(it.id)||REQUEST_DOCS[it.id]).map(it=>it.id)])];
+ const matching=trips.filter(t=>t.country===(doc?doc.country:country));
+ const query=q.trim().toLowerCase();
+ const catalog=[...templateDocs,...ALL_DOCS.filter(d=>!byTemplate(d.id))];
+ function byTemplate(id){return templateDocs.some(x=>x.id===schemaKey(id));}
+ const filtered=(query?catalog:templateDocs).filter(x=>[x.name,x.id,x.kw,x.country,DOC_KW[x.id]].join(" ").toLowerCase().includes(query));
+ const tripItems=linkedTrip?tripDocs(linkedTrip):[];
+ const selectedDocs=tripItems.filter(d=>d.required!==false||docConfig(d.sourceId||d.id)||REQUEST_DOCS[d.sourceId||d.id]);
+ const libraryRow=d=>{
+  const matched=tripItems.filter(td=>schemaKey(td.sourceId||td.id)===schemaKey(d.id));
+  if(matched.length===1)return row(matched[0],linkedTrip);
+  return row(d);
+ };
+ const row=(d,t=null)=>{
+  const id=d.sourceId||d.id, record=localDocRecord(t?.id,d.id);
+  const time=t&&(d.entry||t.df)&&(d.E<9999||d.P>0)?docStatus(d,d.entry||t.df).label:"";
+  const type=REQUEST_DOCS[id]?.template?"Образец · PDF и Word":docConfig(id)?"Анкета · PDF и Word":"Инструкция";
+  return <button type="button" className="doc-row" key={d.id} onClick={()=>openItem(d,t)}>
+   <span>{d.name}<small>{[d.country||t?.country,record?(record.status==="ready"?"Открыть результат":"Продолжить"):type,!record&&time].filter(Boolean).join(" · ")}</small></span>
+   <Icon d={I.chevR} color="#9cddee" size={17}/>
+  </button>;
+ };
+const createTripFromKit = (c) => {
 		const cc = c || country;
 		if (!cc) return;
 		const dep = df ? new Date(df) : null;
@@ -13509,7 +13488,7 @@ function Docs({ trips, onOpenTrip, onCreateTrip, onAddDocToTrip, preOpenDoc, onP
 				services: {}
 			},
 			servicesAdded: [],
-			docsExtra: doc && !country ? [doc.id] : [...kitSel],
+			docsExtra: doc ? [doc.id] : kitIds,
 			custom: [],
 			lodgingOff: false,
 			blocksOn: {
@@ -13521,425 +13500,59 @@ function Docs({ trips, onOpenTrip, onCreateTrip, onAddDocToTrip, preOpenDoc, onP
 		});
 		setAddOpen(false);
 	};
-	const onResumeDoc = (d) => {
-		const base = ALL_DOCS.find((x) => x.id === d.docKey) || {
-			id: d.docKey,
-			name: d.name,
-			country: d.country
-		};
-		setResumeId(d.id);
-		setWiz(base);
-	};
-	const matching = (trips || []).filter((t) => t.country === (doc ? doc.country : country));
-	return <div style={{
-		animation: "fadeUp .18s ease-out",
-		paddingBottom: 8
-	}}>
-    <Header />
-    <div style={{ padding: "8px 20px 0" }}>
-      {mode === "home" && <>
-        <div style={{ margin: "0 -20px 4px" }}><ScreenHero eyebrow="Документы" title="Всё для въезда — без хаоса" sub="Соберите комплект под поездку или заполните конкретный документ с помощником." image={HOME_ASSETS.documents} /></div>
-        {}
-        <div style={{
-		background: T.card,
-		border: `1.5px solid ${T.violet}55`,
-		borderRadius: 18,
-		padding: 14,
-		marginBottom: 12
-	}}>
-          <div style={{
-		display: "flex",
-		gap: 11,
-		alignItems: "center"
-	}}>
-            <div style={{
-		width: 42,
-		height: 42,
-		borderRadius: 13,
-		background: GRAD.cta,
-		display: "grid",
-		placeItems: "center",
-		flexShrink: 0
-	}}><Icon d={I.doc} size={20} color="#fff" /></div>
-            <div style={{ flex: 1 }}><div style={{
-		fontSize: 15,
-		fontWeight: 800,
-		color: T.text,
-		fontFamily: "Sora,sans-serif"
-	}}>Подобрать документы для поездки</div><div style={{
-		fontSize: 12,
-		color: T.subd,
-		marginTop: 2
-	}}>Пара вопросов — и персональный комплект со сроками</div></div>
-          </div>
-          <div onClick={() => setMode("pick")} className="press" style={{
-		marginTop: 12,
-		textAlign: "center",
-		background: GRAD.cta,
-		borderRadius: 12,
-		padding: 11,
-		color: "#fff",
-		fontSize: 13.5,
-		fontWeight: 800,
-		cursor: "pointer"
-	}}>Начать</div>
-        </div>
-        {}
-        <div style={{
-		background: T.card,
-		border: `1px solid ${T.line}`,
-		borderRadius: 18,
-		padding: 14
-	}}>
-          <div style={{
-		fontSize: 14,
-		fontWeight: 700,
-		color: T.text,
-		fontFamily: "Sora,sans-serif",
-		marginBottom: 4
-	}}>Помочь с конкретным документом</div>
-          <div style={{
-		fontSize: 12,
-		color: T.subd,
-		marginBottom: 10
-	}}>Например: TDAC, eVisa, шенгенская анкета</div>
-          <div onClick={() => setSearchOpen(true)} className="press" style={{
-		...inputSt,
-		color: T.subd,
-		cursor: "pointer"
-	}}>Название документа или страна</div>
-          <div style={{
-		display: "flex",
-		gap: 6,
-		flexWrap: "wrap",
-		marginTop: 10
-	}}>
-            {popular.map((x) => <span key={x.id} onClick={() => setDoc(x)} className="press" style={{
-		fontSize: 12,
-		color: T.violet,
-		fontWeight: 700,
-		background: T.violet + "14",
-		border: `1px solid ${T.violet}44`,
-		borderRadius: 999,
-		padding: "5px 10px",
-		cursor: "pointer"
-	}}>{x.name.length > 22 ? x.name.slice(0, 22) + "…" : x.name}</span>)}
-          </div>
-        </div>
-        {}
-        {(() => {
-		const mine = store.get("mydocs", []).slice().sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-		if (!mine.length) return <div style={{ marginTop: 18 }}><EmptyState compact image="/graphics/trip-documents.webp" title="Черновиков пока нет" sub="Начните с комплекта для поездки или откройте конкретный документ выше." /></div>;
-		return <div style={{ marginTop: 18 }}>
-            <div style={{
-			display: "flex",
-			alignItems: "center",
-			marginBottom: 10
-		}}>
-              <div style={{
-			fontFamily: "Sora,sans-serif",
-			fontWeight: 800,
-			fontSize: 15,
-			color: T.text,
-			flex: 1
-		}}>Мои документы</div>
-              <span style={{
-			fontSize: 12,
-			color: T.subd
-		}}>{mine.length}</span>
-            </div>
-            <div style={{
-			display: "flex",
-			flexDirection: "column",
-			gap: 9
-		}}>
-              {mine.map((d) => {
-			const ready = d.status === "ready";
-			const cfgD = docConfig(d.docKey, d.name, d.country);
-			const total = cfgD ? Math.max(1, visibleFields(cfgD, d.ans || {}).filter((f) => f.req).length) : (DOC_FIELDS[d.docKey] || []).length || 1;
-			const fld = Object.values(d.ans || {}).filter((v) => String(v || "").trim()).length;
-			return <div key={d.id} onClick={() => onResumeDoc && onResumeDoc(d)} className="press" style={{
-				background: T.card,
-				border: `1px solid ${ready ? T.green + "55" : T.line}`,
-				borderRadius: 16,
-				padding: 12,
-				cursor: "pointer"
-			}}>
-                  <div style={{
-				display: "flex",
-				alignItems: "center",
-				gap: 10
-			}}>
-                    <div style={{
-				width: 40,
-				height: 40,
-				borderRadius: 11,
-				background: ready ? T.green + "1e" : T.violet + "18",
-				display: "grid",
-				placeItems: "center",
-				flexShrink: 0,
-				fontSize: 18
-			}}>{ready ? "✅" : "📝"}</div>
-                    <div style={{
-				flex: 1,
-				minWidth: 0
-			}}>
-                      <div style={{
-				fontSize: 13.5,
-				fontWeight: 700,
-				color: T.text,
-				whiteSpace: "nowrap",
-				overflow: "hidden",
-				textOverflow: "ellipsis"
-			}}>{d.name}</div>
-                      <div style={{
-				fontSize: 12,
-				color: T.subd,
-				marginTop: 2
-			}}>{d.country || "Документ"} · заполнено {fld} из {total}</div>
-                    </div>
-                    <span style={{
-				flexShrink: 0,
-				fontSize: 12,
-				fontWeight: 800,
-				letterSpacing: .3,
-				color: ready ? T.green : "#e0a53a",
-				background: (ready ? T.green : "#e0a53a") + "1e",
-				border: `1px solid ${ready ? T.green : "#e0a53a"}55`,
-				borderRadius: 999,
-				padding: "3px 9px"
-			}}>{ready ? "ГОТОВ" : "ЧЕРНОВИК"}</span>
-                  </div>
-                  {!ready && <div style={{
-				height: 4,
-				background: T.line,
-				borderRadius: 999,
-				marginTop: 10,
-				overflow: "hidden"
-			}}><div style={{
-				width: `${Math.round(fld / total * 100)}%`,
-				height: "100%",
-				background: GRAD.cta
-			}} /></div>}
-                </div>;
-		})}
-            </div>
-          </div>;
-	})()}
-      </>}
-      {mode === "pick" && <>
-        <div style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 10,
-		marginBottom: 12
-	}}>
-          <div style={{
-		fontFamily: "Sora,sans-serif",
-		fontWeight: 800,
-		fontSize: 18,
-		color: T.text
-	}}>Подбор документов</div>
-        </div>
-        {CITIZENSHIPS.length > 1 ? <div style={{ marginBottom: 14 }}>
-          <div style={{
-		fontSize: 12.5,
-		fontWeight: 700,
-		color: T.subd,
-		marginBottom: 8
-	}}>Ваше гражданство</div>
-          <div style={{
-		display: "flex",
-		gap: 8,
-		flexWrap: "wrap"
-	}}>
-            {CITIZENSHIPS.map((c) => <div key={c.cc} onClick={() => {
-		setCc(c.cc);
-		store.set("citizenship", c.cc);
-	}} className="press" style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 6,
-		background: cc === c.cc ? T.violet + "22" : T.card,
-		border: `1px solid ${cc === c.cc ? T.violet : T.line}`,
-		borderRadius: 999,
-		padding: "8px 13px",
-		cursor: "pointer"
-	}}><span>{c.flag}</span><span style={{
-		fontSize: 13,
-		fontWeight: 700,
-		color: cc === c.cc ? T.violet : T.text
-	}}>{c.name}</span></div>)}
-          </div>
-        </div> : <div style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 7,
-		marginBottom: 14,
-		fontSize: 12,
-		color: T.subd
-	}}><span>{(CITIZENSHIPS[0] || {}).flag}</span>Гражданство: {(CITIZENSHIPS[0] || {}).name} · набор документов для граждан РФ</div>}
-        <div style={{
-		fontSize: 12.5,
-		fontWeight: 700,
-		color: T.subd,
-		marginBottom: 8
-	}}>Куда едете?</div>
-        {country ? <div style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 8,
-		background: T.card,
-		border: `1px solid ${T.violet}55`,
-		borderRadius: 12,
-		padding: "10px 12px",
-		marginBottom: 16
-	}}>
-          <span style={{
-		fontSize: 14,
-		color: T.text,
-		fontWeight: 700,
-		flex: 1
-	}}>{country}</span>
-          <span onClick={() => {
-		setCountry(null);
-		setCq("");
-	}} className="press" style={{
-		fontSize: 12,
-		color: T.subd,
-		cursor: "pointer"
-	}}>изменить</span>
-        </div> : <div style={{ marginBottom: 16 }}>
-          <input value={cq} onChange={(e) => setCq(e.target.value)} placeholder="Страна поездки" style={inputSt} />
-          {(cq.trim() ? countries.filter((c) => c.toLowerCase().includes(cq.trim().toLowerCase())) : countries).slice(0, 6).map((c) => <div key={c} onClick={() => {
-		setCountry(c);
-		setCq("");
-	}} className="press" style={{
-		padding: "10px 8px",
-		fontSize: 13.5,
-		color: T.text,
-		cursor: "pointer",
-		borderBottom: `1px solid ${T.line}`
-	}}>{c}</div>)}
-        </div>}
-        {country && <div style={{ marginBottom: 16 }}><div style={{
-		fontSize: 12.5,
-		fontWeight: 700,
-		color: T.subd,
-		marginBottom: 7
-	}}>Цель поездки</div><div style={{
-		display: "flex",
-		gap: 7,
-		flexWrap: "wrap"
-	}}>
-          {[
-		"tourism",
-		...(cCfg && cCfg.purposes || []).includes("private_visit") ? ["private_visit"] : [],
-		"none"
-	].map((p) => <div key={p} onClick={() => setPurpose(p)} className="press" style={{
-		background: purpose === p ? T.violet + "22" : T.card,
-		border: `1px solid ${purpose === p ? T.violet : T.line}`,
-		borderRadius: 999,
-		padding: "8px 12px",
-		cursor: "pointer",
-		fontSize: 12,
-		fontWeight: 700,
-		color: purpose === p ? T.violet : T.text
-	}}>{PURPOSE_LABEL[p]}</div>)}
-        </div><div style={{
-		fontSize: 12,
-		color: T.subd,
-		marginTop: 6
-	}}>{purpose === "none" ? "Для этой поездки отдельная цель в визовом сценарии не нужна." : "По умолчанию выбрано: отпуск."}</div></div>}
-        <div style={{
-		fontSize: 12.5,
-		fontWeight: 700,
-		color: T.subd,
-		marginBottom: 8
-	}}>Кто едет?</div>
-        <div style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 12,
-		marginBottom: 10
-	}}>
-          <span style={{
-		fontSize: 13,
-		color: T.text,
-		flex: 1
-	}}>Взрослые</span>
-          <div onClick={() => setAdults(Math.max(1, adults - 1))} className="press" style={{
-		width: 30,
-		height: 30,
-		borderRadius: 9,
-		border: `1px solid ${T.line}`,
-		display: "grid",
-		placeItems: "center",
-		color: T.text,
-		cursor: "pointer"
-	}}>−</div>
-          <span style={{
-		fontSize: 14,
-		fontWeight: 700,
-		color: T.text,
-		minWidth: 16,
-		textAlign: "center"
-	}}>{adults}</span>
-          <div onClick={() => setAdults(Math.min(9, adults + 1))} className="press" style={{
-		width: 30,
-		height: 30,
-		borderRadius: 9,
-		border: `1px solid ${T.line}`,
-		display: "grid",
-		placeItems: "center",
-		color: T.text,
-		cursor: "pointer"
-	}}>＋</div>
-        </div>
-        <div style={{
-		background: T.card,
-		border: `1px solid ${T.line}`,
-		borderRadius: 12,
-		padding: "11px 12px",
-		marginBottom: 16
-	}}><KidsPicker ages={kidsAges} onChange={setKidsAges} /></div>
-        <div style={{
-		fontSize: 12.5,
-		fontWeight: 700,
-		color: T.subd,
-		marginBottom: 8
-	}}>Когда вылет? <span style={{ fontWeight: 400 }}>(можно пропустить — включит сроки)</span></div>
-        <input type="date" value={df} onChange={(e) => setDf(e.target.value)} style={{
-		...inputSt,
-		marginBottom: 16
-	}} />
-        <div style={{
-		display: "flex",
-		gap: 8
-	}}><div onClick={() => setMode("home")} className="press" style={{
-		flex: 1,
-		textAlign: "center",
-		background: T.card,
-		border: `1px solid ${T.line}`,
-		borderRadius: 14,
-		padding: 13,
-		color: T.sub,
-		fontSize: 13.5,
-		fontWeight: 800,
-		cursor: "pointer"
-	}}>Назад</div><div onClick={() => country && setMode("kit")} className="press" style={{
-		flex: 1.35,
-		textAlign: "center",
-		background: country ? GRAD.cta : T.card,
-		border: country ? "none" : `1px solid ${T.line}`,
-		borderRadius: 14,
-		padding: 13,
-		color: country ? "#fff" : T.subd,
-		fontSize: 14,
-		fontWeight: 800,
-		cursor: country ? "pointer" : "default"
-	}}>Собрать комплект</div></div>
-      </>}
+	 return <div className="docs-shell" ref={root}>
+  {mode==="home" && <>
+   <header><h1>Документы<br/><span>для поездки</span></h1><span className="kit-art kit-pass" aria-hidden="true"/></header>
+   {trips.length>0 && <section className="doc-trip">
+    <label htmlFor="docs-trip">Мои поездки</label>
+    <select id="docs-trip" value={tripId} onChange={e=>chooseTrip(e.target.value)}>
+     <option value="">Выберите поездку</option>
+     {trips.map(t=><option value={t.id} key={t.id}>{t.title||t.country}{t.df?" · "+ddmm(t.df):""}</option>)}
+    </select>
+    {linkedTrip && <>
+     <p>Проверьте даты въезда и выезда из маршрута. Черновики хранятся на этом устройстве.</p>
+     <div className="doc-list">{selectedDocs.map(d=>row(d,linkedTrip))}</div>
+     <button className="doc-cta" onClick={()=>onOpenTrip(linkedTrip.id,"docs")}>К отметкам в поездке →</button>
+    </>}
+   </section>}
+   <button className="doc-start" onClick={()=>{setMode("pick");setCountry(null);setKitSel([]);setDf("");setKidsAges([]);setAdults(1);}}>
+    <span className="kit-art kit-check" aria-hidden="true"/><span>Подобрать документы<small>По стране и дате въезда</small></span><Icon d={I.chevR} color="currentColor" size={18}/>
+   </button>
+   {mine.length>0 && <><h2>Мои документы</h2>
+    <div className="doc-list">{mine.slice(0,showHistory?mine.length:3).map(d=><button className="doc-row" key={d.id} onClick={()=>resume(d)}>
+     <span>{d.name}<small>{[trips.find(t=>t.id===d.tripId)?.title||d.country,d.status==="ready"?(d.kind==="request"?"Получен":"Ответы подготовлены"):"Продолжить заполнение"].filter(Boolean).join(" · ")}</small></span>
+     <Icon d={I.chevR} color="#9cddee" size={17}/>
+    </button>)}</div>
+    {mine.length>3 && <button className="doc-more" onClick={()=>setHistory(!showHistory)}>{showHistory?"Свернуть":"Все документы · "+mine.length}</button>}</>}
+   <h2>Анкеты и шаблоны</h2>
+   <input type="search" aria-label="Найти документ" placeholder="Страна, TDAC, справка…" value={q} onChange={e=>setQ(e.target.value)}/>
+   <div className="doc-list">{(query||library?filtered:["tdac","jp_form","work_ref","sponsor"].map(byId)).map(libraryRow)}</div>
+   {query&&!filtered.length&&<p>Совпадений нет. Попробуйте название страны или часть названия документа.</p>}
+   {!query&&<button className="doc-more" onClick={()=>setLibrary(!library)}>{library?"Свернуть":"Все анкеты и шаблоны"}</button>}
+   <p>Бланки для подготовки и инструкции не подтверждают подачу. Требования зависят от паспорта и маршрута.</p>
+  </>}
+  {mode==="pick" && <>
+   <button className="doc-more" onClick={()=>setMode("home")}>‹ Документы</button>
+   <h2>Подобрать документы</h2>
+   <div className="doc-trip">
+    <label>Паспорт для поездки<select value={citizen} onChange={e=>setCitizen(e.target.value)}>
+     <option value="">Выберите паспорт</option><option value="RU">Россия</option><option value="other">Другая страна</option>
+    </select></label>
+    <label>Куда едете<select value={country||""} onChange={e=>{setCountry(e.target.value);setKitSel([]);}}>
+     <option value="">Выберите страну</option>{countries.map(c=><option key={c}>{c}</option>)}
+    </select></label>
+    {citizen==="other"?<>
+     <p>Правила въезда в справочнике рассчитаны на российский паспорт. Для другого паспорта доступны шаблоны и инструкции. Уточните требования в консульстве.</p>
+     <button className="doc-cta" disabled={!country} onClick={()=>{setQ(country);setMode("home")}}>Документы по стране</button>
+    </>:<>
+     <label>Дата въезда · необязательно<input aria-label="Дата въезда" type="date" min={localDay()} value={df} onChange={e=>setDf(e.target.value)}/></label>
+     <label>Взрослые<select value={adults} onChange={e=>setAdults(Number(e.target.value))}>{Array.from({length:9},(_,i)=><option key={i}>{i+1}</option>)}</select></label>
+     <KidsPicker ages={kidsAges} onChange={setKidsAges}/>
+     <button className="doc-cta" disabled={!country||!citizen||!!(df&&df<localDay())} onClick={()=>{setKitSel(kids?["kid_birth"]:[]);setMode("kit")}}>Показать комплект</button>
+    </>}
+   </div>
+  </>}
+  <div>
       {mode === "kit" && country && <>
         <div style={{
 		display: "flex",
@@ -13947,7 +13560,7 @@ function Docs({ trips, onOpenTrip, onCreateTrip, onAddDocToTrip, preOpenDoc, onP
 		gap: 10,
 		marginBottom: 4
 	}}>
-          <div onClick={() => setMode("home")} className="press" style={{ cursor: "pointer" }}><Icon d={I.back} size={20} color={T.text} /></div>
+          <div onClick={() => setMode("pick")} className="press" style={{ cursor: "pointer" }}><Icon d={I.back} size={20} color={T.text} /></div>
           <div style={{ flex: 1 }}><div style={{
 		fontFamily: "Sora,sans-serif",
 		fontWeight: 800,
@@ -13956,7 +13569,7 @@ function Docs({ trips, onOpenTrip, onCreateTrip, onAddDocToTrip, preOpenDoc, onP
 	}}>{country}</div><div style={{
 		fontSize: 12,
 		color: T.subd
-	}}>{TRIP_TYPE_LABEL}{linkedTrip ? ` · поездка «${linkedTrip.title}»` : ""}</div></div>
+	}}>Российский паспорт{df?" · "+ddmm(df):""}</div></div>
         </div>
         {}
         {(() => {
@@ -13995,41 +13608,7 @@ function Docs({ trips, onOpenTrip, onCreateTrip, onAddDocToTrip, preOpenDoc, onP
 			marginBottom: 10,
 			lineHeight: 1.45
 		}}>💡 {cCfg.note}</div>}
-            <div style={{ marginBottom: 12 }}>
-              <div style={{
-			fontSize: 12,
-			fontWeight: 700,
-			color: T.subd,
-			marginBottom: 7
-		}}>Цель поездки</div>
-              <div style={{
-			display: "flex",
-			gap: 7,
-			flexWrap: "wrap"
-		}}>
-                {[
-			"tourism",
-			...(cCfg.purposes || []).includes("private_visit") ? ["private_visit"] : [],
-			"none"
-		].map((p) => <div key={p} onClick={() => setPurpose(p)} className="press" style={{
-			background: purpose === p ? T.violet + "22" : T.card,
-			border: `1px solid ${purpose === p ? T.violet : T.line}`,
-			borderRadius: 999,
-			padding: "8px 13px",
-			cursor: "pointer",
-			fontSize: 12.5,
-			fontWeight: 700,
-			color: purpose === p ? T.violet : T.text
-		}}>{PURPOSE_LABEL[p]}</div>)}
-              </div>
-            </div>
-            <div style={{
-			fontFamily: "Sora,sans-serif",
-			fontWeight: 800,
-			fontSize: 15,
-			color: T.text,
-			marginBottom: 10
-		}}>{noVisa ? "Что нужно перед поездкой" : "Что нужно оформить"}</div>
+            <div style={{fontSize:16,fontWeight:750,marginBottom:10}}>{noVisa ? "Что нужно перед поездкой" : "Что нужно оформить"}</div>
             <div style={{
 			display: "flex",
 			flexDirection: "column",
@@ -14038,10 +13617,10 @@ function Docs({ trips, onOpenTrip, onCreateTrip, onAddDocToTrip, preOpenDoc, onP
 		}}>
               {(cCfg.items || []).map((it) => {
 			const d = ITEM_DESC[it.id] || {};
-			const mine = store.get("mydocs", []).find((x) => x.docKey === it.id);
+			const mine = localDocRecord(null,it.id);
 			const st = mine ? mine.status === "ready" ? "ready" : "draft" : "todo";
 			const meta = st === "ready" ? {
-				txt: "Готов",
+				txt: mine.kind==="request"?"Получен":"Ответы готовы",
 				col: T.green
 			} : st === "draft" ? {
 				txt: "Заполняется",
@@ -14050,22 +13629,14 @@ function Docs({ trips, onOpenTrip, onCreateTrip, onAddDocToTrip, preOpenDoc, onP
 				txt: it.kind === "request" ? "Запросить" : it.kind === "form" || docConfig(it.id, it.name, country) ? "Заполнить" : it.kind === "external" ? "На сайте" : "Проверить",
 				col: T.violet
 			};
-			const canOpen = !!docConfig(it.id, it.name, country) || it.kind === "request";
-			const dd = ALL_DOCS.find((x) => x.id === it.id);
-			return <div key={it.id} onClick={() => {
-				if (!canOpen) return;
-				setResumeId((localDocRecord(linkedTrip && linkedTrip.id, it.id) || {}).id || null);
-				setWiz(dd || {
-					id: it.id,
-					name: it.name,
-					country
-				});
-			}} className={canOpen ? "press" : ""} style={{
+			const timing=(DOC_MATRIX[country]||[]).find(x=>schemaKey(x.id)===schemaKey(it.id));
+			const dd = {...it,...timing,...byId(it.id),id:it.id,country};
+			return <div key={it.id} onClick={()=>openItem({...dd,country})} className="press" style={{
 				background: T.card,
 				border: `1px solid ${st === "ready" ? T.green + "44" : T.line}`,
 				borderRadius: 14,
 				padding: 13,
-				cursor: canOpen ? "pointer" : "default"
+				cursor: "pointer"
 			}}>
                   <div style={{
 				display: "flex",
@@ -14081,7 +13652,7 @@ function Docs({ trips, onOpenTrip, onCreateTrip, onAddDocToTrip, preOpenDoc, onP
 				fontWeight: 700,
 				color: T.text,
 				lineHeight: 1.3
-			}}>{d.what || it.name}</div>
+			}}>{d.what || it.name}</div>{df && timing && <TimeBadge st={docStatus(timing,df)}/>}
                       {d.why && <div style={{
 				fontSize: 12,
 				color: T.subd,
@@ -14143,7 +13714,7 @@ function Docs({ trips, onOpenTrip, onCreateTrip, onAddDocToTrip, preOpenDoc, onP
 	}}>Правила въезда</div>
         {(() => {
 		const vi = visaInfoFor(country);
-		if (!vi) return null;
+		if (!vi || typeof vi.status!=="string") return <p>Сведения о въезде нужно уточнить в консульстве.</p>;
 		const col = vi.status === "Виза обязательна" ? "#e0a53a" : vi.status.indexOf("Безвиз") === 0 ? T.green : T.cyan;
 		return <div style={{
 			background: T.card,
@@ -14401,66 +13972,19 @@ function Docs({ trips, onOpenTrip, onCreateTrip, onAddDocToTrip, preOpenDoc, onP
 	}}>Сроки ориентировочные — проверяйте официальные источники</div>
       </>}
     </div>
-    {wiz && <DocWizard doc={wiz} fullScreen savedId={resumeId} onSaved={() => forceRefresh((n) => n + 1)} onClose={() => {
+    {wiz && <DocWizard doc={wiz} fullScreen tripContext={wiz.context} savedId={resumeId} onSaved={() => forceRefresh((n) => n + 1)} onClose={() => {
 		setWiz(null);
 		setResumeId(null);
 		forceRefresh((n) => n + 1);
 	}} setToast={setToast} />}
     {}
-    {searchOpen && <Overlay onClose={() => {
-		setSearchOpen(false);
-		setQ("");
-	}}>
-      <SheetHead title="Поиск документа" onClose={() => {
-		setSearchOpen(false);
-		setQ("");
-	}} />
-      <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Например: тайская карта, eVisa, шенген" style={inputSt} />
-      <div style={{ marginTop: 8 }}>
-        {found.map((x) => <div key={x.id} onClick={() => {
-		setDoc(x);
-		setSearchOpen(false);
-		setQ("");
-	}} className="press" style={{
-		padding: "11px 6px",
-		cursor: "pointer",
-		borderBottom: `1px solid ${T.line}`
-	}}><span style={{
-		fontSize: 13.5,
-		color: T.text,
-		fontWeight: 600
-	}}>{x.name}</span> <span style={{
-		fontSize: 12,
-		color: T.subd
-	}}>· {x.country}</span></div>)}
-        {!found.length && <div style={{
-		display: "flex",
-		gap: 6,
-		flexWrap: "wrap",
-		marginTop: 6
-	}}>
-          {popular.map((x) => <span key={x.id} onClick={() => {
-		setDoc(x);
-		setSearchOpen(false);
-	}} className="press" style={{
-		fontSize: 12,
-		color: T.violet,
-		fontWeight: 700,
-		background: T.violet + "14",
-		border: `1px solid ${T.violet}44`,
-		borderRadius: 999,
-		padding: "5px 10px",
-		cursor: "pointer"
-	}}>{x.name.length > 22 ? x.name.slice(0, 22) + "…" : x.name}</span>)}
-        </div>}
-      </div>
-    </Overlay>}
-    {}
     {doc && (() => {
 		const info = docInfoFor(doc);
-		const links = (info.links || []).filter((l) => l.url);
-		return <Overlay onClose={() => setDoc(null)}>
+		const guide=ITEM_DESC[doc.sourceId||doc.id]||{};
+		const links=(info.links||[]).filter(l=>l.url);
+		return <Overlay journey onClose={() => setDoc(null)}>
         <SheetHead title={doc.name} onClose={() => setDoc(null)} />
+        {!info.desc && <p>{guide.why||guide.what||"Сверьте требования для вашего паспорта и маршрута на сайте консульства."}</p>}
         <div style={{
 			display: "flex",
 			gap: 6,
@@ -14469,7 +13993,7 @@ function Docs({ trips, onOpenTrip, onCreateTrip, onAddDocToTrip, preOpenDoc, onP
 		}}>
           <Badge label={DOC_TYPE_LABEL[info.type] || "документ"} color={T.cyan} />
           <Badge label={doc.country} color={T.subd} />
-          {df && <TimeBadge st={docStatus(doc, df)} />}
+          {(doc.entry || (mode==="kit"&&df)) && <TimeBadge st={docStatus(doc, doc.entry||df)} />}
         </div>
         {info.desc && <div style={{
 			fontSize: 13,
@@ -14505,26 +14029,6 @@ function Docs({ trips, onOpenTrip, onCreateTrip, onAddDocToTrip, preOpenDoc, onP
 			color: T.sub
 		}}>{rq}</span></div>)}
         </>}
-        <div onClick={() => {
-			if (docConfig(doc.id, doc.name, doc.country) || REQUEST_DOCS[doc.id]) {
-				setResumeId((localDocRecord(linkedTrip && linkedTrip.id, doc.id) || {}).id || null);
-				setWiz(doc);
-				setDoc(null);
-			} else setToast("Мастер для этого документа появится позже");
-		}} className="press" style={{
-			marginTop: 12,
-			display: "flex",
-			alignItems: "center",
-			justifyContent: "center",
-			gap: 8,
-			background: GRAD.cta,
-			borderRadius: 14,
-			padding: 13,
-			color: "#fff",
-			fontSize: 14,
-			fontWeight: 800,
-			cursor: "pointer"
-		}}>Заполнить с помощником {!(docConfig(doc.id, doc.name, doc.country) || REQUEST_DOCS[doc.id]) && <Badge label="скоро" color="#fff" />}</div>
         {links.length > 0 && <>
           <div style={{
 			fontSize: 12.5,
@@ -14566,10 +14070,10 @@ function Docs({ trips, onOpenTrip, onCreateTrip, onAddDocToTrip, preOpenDoc, onP
       </Overlay>;
 	})()}
     {}
-    {addOpen && <Overlay onClose={() => setAddOpen(false)}>
+    {addOpen && <Overlay journey onClose={() => setAddOpen(false)}>
       <SheetHead title="В какое путешествие?" onClose={() => setAddOpen(false)} />
       {matching.map((t) => <div key={t.id} onClick={() => {
-		const ids = doc ? [doc.id] : [...kitSel];
+		const ids = doc ? [doc.id] : kitIds;
 		setAddOpen(false);
 		setDoc(null);
 		onAddDocToTrip(t.id, ids);
@@ -14631,13 +14135,14 @@ function Hotels({ setToast, preOpen, onPreDone, trip = null, onBack, onAddStay }
 	const [pFrom,setPFrom]=useState(trip?.df || ""), [pTo,setPTo]=useState(trip?.dt || "");
 	const [searched,setSearched]=useState(false), [dateErr,setDateErr]=useState(""), [amount,setAmount]=useState("");
 	const results=useRef(null);
-	const reset=()=>{setSearched(false);setDateErr("");};
+	const [provider,pickProvider]=useState(preOpen&&Object.hasOwn(providers,preOpen)?preOpen:"");
+	const reset=()=>{setSearched(false);pickProvider("");setDateErr("");};
 	const names=values=>[...new Set(values.filter(Boolean))].sort((a,b)=>a.localeCompare(b,"ru"));
 	const countries=names([...DEST_BASE,...AIRPORTS,trip].map(d=>d?.country));
 	const locations=names([city,...AIRPORTS.filter(a=>a.country===country).map(a=>a.city),
 		...(DEST_BASE.find(d=>d.country===country)?.cities || []).map(c=>c.city),
 		...({"Россия":["Красная Поляна"],"Китай":["Санья"],"Таиланд":["Паттайя"]}[country]||[])]);
-	const matches=hotelOffers({country,city,from:pFrom,to:pTo,today,amount:Number(amount)});
+	const matches=provider?providerOffers(provider,today):hotelOffers({country,city,from:pFrom,to:pTo,today,amount:Number(amount)});
 	const [stay, setStay] = useState(() => ({
 		name: "",
 		startDate: scoped ? trip.df || "" : "",
@@ -14655,7 +14160,7 @@ function Hotels({ setToast, preOpen, onPreDone, trip = null, onBack, onAddStay }
 		setDateErr("");
 		setPFrom(from);
 		setPTo(to);
-		setSearched(false);
+		reset();
 	};
 	const copy = async (p) => {
 		try {
@@ -14671,7 +14176,7 @@ function Hotels({ setToast, preOpen, onPreDone, trip = null, onBack, onAddStay }
 			return;
 		}
 		setDateErr("");
-		setSearched(true);
+		pickProvider("");setSearched(true);
 		trackGoal("hotel_promo_search",{matched:matches.length,resolved:true});
 		requestAnimationFrame(()=>results.current?.scrollIntoView({block:"start"}));
 	};
@@ -14712,7 +14217,7 @@ function Hotels({ setToast, preOpen, onPreDone, trip = null, onBack, onAddStay }
 		outline: "none",
 		colorScheme: "dark"
 	};
-	const [hotelsOpen, setHotelsOpen] = useState(false);
+	const [hotelsOpen, setHotelsOpen] = useState(!!preOpen);
 	const categories = [
 		["Отели", atlasArt("hotel")],
 		["Развлечения", journeyArt("activities")],
@@ -14732,7 +14237,7 @@ function Hotels({ setToast, preOpen, onPreDone, trip = null, onBack, onAddStay }
 					aria-controls={enabled ? "hotel-deals" : undefined}
 					aria-expanded={enabled ? hotelsOpen : undefined}
 					onClick={enabled ? () => setHotelsOpen(value => !value) : undefined}>
-					{art ? <img alt="" src={art}/> : <span className="benefits-sim" aria-hidden="true"/>}
+					{enabled?<span className="kit-art kit-hotel" aria-hidden="true"/>:art ? <img alt="" src={art}/> : <span className="benefits-sim" aria-hidden="true"/>}
 					<span>{name}<small>{enabled ? (hotelsOpen ? "Свернуть ↑" : "Открыть ↓") : "Скоро"}</small></span>
 				</button>;
 			})}
@@ -14753,15 +14258,21 @@ function Hotels({ setToast, preOpen, onPreDone, trip = null, onBack, onAddStay }
 				{dateErr && <span role="alert">{dateErr}</span>}
 				<button type="submit">Найти скидки</button>
 			</form>
-			{!searched && <div className="deal-partners">{Object.entries(providers).map(([id,name])=><span key={id}><ServiceLogo id={id} name={name}/>{name}</span>)}</div>}
+			<h3>Все акции по сервисам</h3>
+			<div className="deal-partners">{Object.entries(providers).map(([id,name])=><button type="button" key={id} aria-pressed={provider===id} onClick={()=>{
+				pickProvider(provider===id?"":id);
+				if(provider!==id)trackGoal("hotel_provider_browse",{provider:id});
+				if(provider!==id)requestAnimationFrame(()=>results.current?.scrollIntoView({block:"nearest"}));
+			}}><ServiceLogo id={id} name={name}/>{name}</button>)}</div>
 			<div ref={results} aria-live="polite">
-				{searched && <><h3>{city || country} · {ddmm(pFrom)} — {ddmm(pTo)}</h3>
-					{!matches.some(o=>o.code) && <p>Проверенных промокодов на эти даты пока нет.</p>}
+				{(searched||provider) && <><h3>{provider?providers[provider]:(city||country)+" · "+ddmm(pFrom)+" — "+ddmm(pTo)}</h3>
+					{provider && <p>Все направления и даты · из каталога TripWiseAI</p>}
+					{!matches.some(o=>o.code) && <p>{provider?"Общедоступных кодов пока нет.":"Проверенных промокодов на эти даты пока нет."}</p>}
 					{[true,false].map(direct=>{
 						const list=matches.filter(o=>!!o.code===direct);
 						return list.length>0 && <div key={String(direct)}>
 							{!direct && <h3>С дополнительными условиями</h3>}
-							{list.map(o=><article key={o.url} className="deal-result">
+							{list.map(o=><article key={o.title} className="deal-result">
 								<div><ServiceLogo id={o.id} name={providers[o.id]}/><span>{providers[o.id]}<strong>{o.title}</strong></span></div>
 								{!!o.saving && <b>Возможная экономия ≈ {rub(o.saving)}</b>}
 								<p>{o.terms}</p>
@@ -16206,11 +15717,11 @@ function App() {
 		}));
 		setTimeout(() => returnTripFlow("lodging"), 80);
 	}} />;
-	else if (tab === "docs") main = <Docs trips={trips} preOpenDoc={docsPre} onPreDone={() => setDocsPre(null)} onOpenTrip={openTripScreen} onAddDocToTrip={(tripId, ids) => {
+	else if (tab === "docs") main = <Docs initialTrip={flow?.kind==="docs"?scopedTrip:null} trips={trips} preOpenDoc={docsPre} onPreDone={() => setDocsPre(null)} onOpenTrip={openTripScreen} onAddDocToTrip={(tripId, ids) => {
 		updateTrip(tripId, (x) => {
 			const cur = x.docsExtra || [];
-			const base = (DOC_MATRIX[x.country] || DOC_BASE).map((dd) => dd.id);
-			const add = (ids || []).filter((id) => !cur.includes(id) && !base.includes(id));
+			const base = tripDocs(x).map(dd=>schemaKey(dd.id));
+			const add = (ids || []).filter((id) => !cur.includes(id) && !base.includes(schemaKey(id)));
 			return {
 				...x,
 				docsExtra: [...cur, ...add],
@@ -16220,11 +15731,11 @@ function App() {
 				}
 			};
 		});
-		openTripScreen(tripId);
+		openTripScreen(tripId,"docs");
 	}} onCreateTrip={(t) => {
 		createTrip(t);
 		setToast("Поездка создана");
-		openTripScreen(t.id);
+		openTripScreen(t.id,"docs");
 	}} setToast={setToast} />;
 	else if (tab === "profile") main = <Profile name={name} onTraveler={() => setTraveler(true)} onEditName={() => setEditName(true)} onOpenDocs={() => {
 		setFlow(null);
@@ -16283,7 +15794,7 @@ input:not([type=checkbox]):not([type=radio]),textarea,select{min-width:0;max-wid
 		minWidth: 0,
 		paddingTop: safeTop,
     "--journey-safe":typeof safeTop==="number"?safeTop+"px":safeTop,
-		background: (tab==="home" || tab==="routes" || tab==="hotels") ? "linear-gradient(#001831,#00182f 60%,#00152b)" : `radial-gradient(105% 54% at 78% 0%, #0d1830 0%, ${HOME_T.bg} 48%, ${HOME_T.bgDeep} 100%)`,
+		background: (tab==="home" || tab==="routes" || tab==="docs" || tab==="hotels") ? "linear-gradient(#001831,#00182f 60%,#00152b)" : `radial-gradient(105% 54% at 78% 0%, #0d1830 0%, ${HOME_T.bg} 48%, ${HOME_T.bgDeep} 100%)`,
 		color: tab === "home" ? HOME_T.text : T.text,
 		fontFamily: "Manrope,sans-serif",
 		display: "flex",
@@ -16297,7 +15808,7 @@ input:not([type=checkbox]):not([type=radio]),textarea,select{min-width:0;max-wid
 		top: inset.logoTop != null ? inset.logoTop + "px" : "calc(env(safe-area-inset-top, 0px) + 14px)",
 		zIndex: 30,
 		pointerEvents: "none"
-	}}><Logo home={tab === "home" || tab === "routes" || tab === "hotels"} /></div>
+	}}><Logo home={tab === "home" || tab === "routes" || tab === "docs" || tab === "hotels"} /></div>
       <div key={top==="detail"?"flight-details":top==="results"?"results"+searchSequence.current:"main"} style={{
 		flex: 1,
 		overflowY: "auto",

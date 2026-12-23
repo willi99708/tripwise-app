@@ -47,7 +47,8 @@
 .benefits-form select,.benefits-form input {min-height:48px;font-size:16px;color-scheme:dark}
 .benefits-form [role=alert] {color:#ffbfbc;font-size:14px}
 .deal-partners {display:flex;justify-content:space-evenly;text-align:center;gap:6px;color:#c8def4;font-size:12px;margin-top:14px}
-.deal-partners>span {flex:1;min-width:0}
+.deal-partners>button {flex:1;min-width:0;padding:8px 0;border:1px solid #ffffff20;border-radius:14px;background:#10324e;font:inherit;overflow-wrap:anywhere}
+.deal-partners>button[aria-pressed=true]{background:#09595e;border-color:#70ddcc;color:white}
 .deal-partners .deal-icon {margin:0 auto 4px}
 .tw-benefits [aria-live] {scroll-margin-top:86px}
 .deal-result {padding:15px;margin-bottom:10px}

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {hotelOffers} from "../src/domain/hotel-offers.js";
+import {providerOffers,hotelOffers} from "../src/domain/hotel-offers.js";
 const find=(params={})=>hotelOffers({today:"2026-12-23",from:"2026-12-30",to:"2027-01-08",country:"Таиланд",...params});
 test("New Year code checks stay, booking deadline, minimum nights and cap",()=>{
   assert.equal(find({amount:81035})[0].saving,2000);
@@ -15,4 +15,10 @@ test("local offers match country, optional city and number of nights",()=>{
   assert.deepEqual(cities({country:"Китай"}),["Санья"]);
   assert.deepEqual(cities({country:"Китай",to:"2027-01-02"}),[]);
   assert.deepEqual(cities({country:"Россия"}),["Красная Поляна"]);
+});
+test("provider catalog ignores trip filters, scopes provider and removes expired codes",()=>{
+  assert.deepEqual(providerOffers("tripcom","2026-12-23").map(o=>o.country),["Китай","Таиланд"]);
+  assert.deepEqual(providerOffers("yandex","2027-01-10"),[]);
+  assert.equal(providerOffers("yandex","2026-12-23")[0].code,"CHUDO27");
+  assert.deepEqual(providerOffers("bad","2026-12-23"),[]);
 });
