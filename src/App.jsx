@@ -1,3 +1,5 @@
+import { documentChecked, orderedChecks, recommendedCheck, checkSummary } from "./domain/preparation.js";
+import { readinessGroups } from "./domain/readiness.js";
 import "./account.css";
 import { defaultAirport, changeDefault, passportStatus, picked, legacySelections } from "./domain/profile.js";
 import "./documents.css";
@@ -7,6 +9,7 @@ import "./flights.css";
 import {cities,cityCode,pilot,assemble,selectOffers} from "./domain/planner.js";
 import "./home.css";
 import "./journeys.css";
+import "./atlas-layout.css";
 import {vacant,occupied,itinerary,stopError,ticketSummary,ticketSync,visiblePolls,syncProblem} from "./domain/journey.js";
 import {viaOutbound,extraCountry,previousFare,nextEvent,calendarGap,homePlace} from "./domain/home.js";
 import { parseDay, localDay, routeSearch, routeKey, matchesSaved, tripMatchesRoute, routeChanges } from "./domain/route-state.js";
@@ -7627,13 +7630,14 @@ const docInfoFor = (doc) => {
 };
 const daysTo = (iso) => iso ? Math.max(0, Math.ceil((new Date(iso) - Date.now()) / 864e5)) : null;
 function docStatus(doc, df) {
-	const d = daysTo(df);
+	const d = parseDay(df) ? calendarGap(localDay(),df)??0 : null;
 	if (d == null) return {
 		key: "info",
 		label: doc.P > 0 ? `оформляется ${doc.P} дн.` : ""
 	};
 	if (doc.E < 9999 && d > doc.E) {
-		const open = new Date(new Date(df).getTime() - doc.E * 864e5);
+		const open = parseDay(df);
+        open.setDate(open.getDate()-doc.E);
 		return {
 			key: "early",
 			label: `рано · с ${fmtShort(open)}`
@@ -7663,7 +7667,7 @@ function tripProgress(t) {
 	return calculateReadiness(t, tripDocs(t));
 }
 function nextAction(t) {
-	const b = tripBlocks(t), checks = t.checks || {}, docChecks = checks.docs || {}, svcChecks = checks.services || {};
+	const b = tripBlocks(t), checks = t.checks || {}, svcChecks = checks.services || {};
 	const docs = b.docs ? tripDocs(t) : [], d = daysTo(t.df);
 	const hasFlight = !!t.route || (t.flightJourneys || []).length > 0 || (t.manualFlights || []).length > 0;
 	const un = docs.filter((x) => x.required !== false).map((x) => ({
@@ -7917,8 +7921,8 @@ function PersonalTasks({trip,tr,update}){
     try{if(await update(tr,items,item))setName("")}
     finally{lock.current=false;setBusy(false)}
   };
-  return <div className="tw-tasks"><h3>Личные задачи</h3>
-    {tasks.map(x=><button key={x.id} aria-pressed={x.done} disabled={busy} onClick={()=>{
+  return <div className="tw-tasks" tabIndex={-1} data-prep-id="tasks"><h3>Личные задачи</h3>
+    {tasks.map(x=><button key={x.id} data-prep-id={"task:"+x.id} aria-pressed={x.done} disabled={busy} onClick={()=>{
       const next={...x,done:!x.done};save(tasks.map(y=>y.id===x.id?next:y),next)
     }}>{x.done?"✓":"○"} {x.name}</button>)}
     {tasks.length<50&&<div><input maxLength={120} value={name} placeholder="Добавить задачу" onChange={e=>setName(e.target.value)}/><button aria-label="Добавить задачу" disabled={busy||!name.trim()} onClick={()=>{
@@ -7926,25 +7930,70 @@ function PersonalTasks({trip,tr,update}){
     }}>＋</button></div>}
   </div>
 }
-function FocusSwitch({personal,common,options,act,run,choose,personalAction,expenses}){
-  const [mine,setMine]=useState(true);
-  const used=mine&&personal;
-  const categories=[["doc","docs","Документы"],["task","prep","Сборы"],["ask","friends","Решения"],["money","budget","Расходы"]];
-  const choices=personal?categories.map(([key,art,label])=>{
-    const items=personal.items.filter(i=>i.kind===key),todo=items.find(i=>!i.done);
-    return {key,art,label,title:todo?.label||(key==="money"?expenses:items.length?"Всё готово":label),count:key==="money"?expenses:items.length?items.filter(i=>i.done).length+"/"+items.length:"—",btn:({doc:"К документам",task:"К задачам",ask:"К вопросам",money:"К бюджету"})[key]}
-  }):[];
-  const first=personal?.items.find(x=>!x.done);
-  const next=first?choices.find(x=>x.key===first.kind):null;
-  const recommendation=next?{title:next.title,btn:next.btn,sub:"Личная задача"}:{title:"Личных задач пока нет",btn:"Посмотреть общий план"};
-  return <section className="jr-focus tw-focus">
-    {personal&&<nav className="tw-scope">{[[true,"Моя подготовка",personal.total?personal.pct+"%":"—"],[false,"Общая",common.pct+"%"]].map(([key,label,n])=>
-      <button key={label} aria-pressed={mine===key} onClick={()=>setMine(key)}>{label}<b>{n}</b></button>)}</nav>}
-    <PlanFocus key={used?"mine":"shared"} pct={used?personal.pct:common.pct} options={used?choices:options}
-      act={used?recommendation:act} run={used?()=>next?personalAction(next.key):setMine(false):run} choose={used?personalAction:choose}/>
-  </section>
+function CheckList({items,open}){
+ const [all,expand]=useState(false);
+ const sorted=orderedChecks(items);
+ return <section className="prep-checks">
+  <small>Готово {items.filter(x=>x.done).length} из {items.length} · осталось {items.filter(x=>!x.done).length}</small>
+  {sorted.slice(0,all?undefined:4).map(x=>
+   <button key={x.id} data-done={!!x.done} onClick={()=>open(x.kind,x)}>
+    <i aria-label={x.done?"Выполнено":"Осталось"}>{x.done?"✓":""}</i>
+    <span>{x.label}{!x.done&&x.status?.label&&x.status.key!=="now"&&<small>{x.status.label}</small>}</span>
+    <Icon d={I.chevR} color="#b4e9fa" size={15}/>
+   </button>)}
+  {items.length>4&&<button onClick={()=>expand(!all)} aria-expanded={all}>{all?"Свернуть":"Все пункты · "+items.length}</button>}
+ </section>
 }
-
+function PrepPanel({personal,common,act,run,choose,personalAction,expenses,debts,groups,people,showPerson}){
+ const [selected,select]=useState("");
+ const items=personal?.items||[];
+ const categories=[
+  ["doc","docs","Документы","Проверить","Все документы"],
+  ["task","prep","Сборы","Добавить","Мои задачи"],
+  ["ask","friends","Решения","Нет вопросов","К группе"],
+  ["money","budget","Расходы",expenses,"Открыть бюджет"]
+ ].map(([key,art,label,empty,btn])=>{
+  const list=key==="money"?debts:items.filter(i=>i.kind===key);
+  return {key,art,label,btn,list,count:key==="money"?expenses:checkSummary(list,empty)};
+ });
+ const current=categories.find(c=>c.key===selected);
+ const next=recommendedCheck(items);
+ const later=orderedChecks(items).find(x=>!x.done&&x.status?.key==="early");
+ const groupOnly=!personal||(!personal.total&&people.length<=1);
+ const score=groupOnly?common:personal;
+ const title=groupOnly?act.title:next?.label||(later?later.label:items.length?"Личные задачи выполнены":"Добавьте первую задачу");
+ const hint=groupOnly?act.sub:next?.status?.label||(!next&&later?.status?.label);
+ const button=groupOnly?act.btn||"Открыть план":next?({doc:"Открыть документ",task:"К задаче",ask:"Ответить"})[next.kind]:later?"Посмотреть условия":items.length?"К общему плану":"Добавить задачу";
+ const follow=()=>groupOnly?run():next?personalAction(next.kind,next):later?personalAction("doc",later):items.length?choose("plan"):personalAction("task");
+ return <>
+  <section className="jr-focus tw-focus prep-main">
+   <header><h2>{groupOnly?"Готовность поездки":"Моя подготовка"}</h2><b>{score.total?score.pct+"%":"Нет задач"}</b></header>
+   {score.total>0&&<><JourneyProgress pct={score.pct}/><small>Выполнено {score.done} из {score.total} · осталось {score.total-score.done}</small></>}
+   {personal&&<nav aria-label="Категории подготовки" className="jr-options">{categories.map(c=>
+    <button key={c.key} aria-expanded={c===current} aria-pressed={c===current} onClick={()=>select(c===current?"":c.key)}>
+      <img alt="" src={planArt(c.art)}/>{c.label}<small>{c.count}</small>
+    </button>)}</nav>}
+   {current?current.list.length?<CheckList key={selected} items={current.list} open={personalAction}/>:
+    <p>{{doc:"В личном списке нет обязательных документов",ask:"Открытых вопросов пока нет",task:"Что взять с собой или сделать перед вылетом?",money:"У вас нет долгов"}[selected]}</p>:
+    <section className="prep-next">
+     <small>{!groupOnly&&!next&&later?"Скоро":groupOnly?"Следующий шаг":next?"Рекомендуем":"Личный план"}</small>
+     <h2>{title}</h2>{hint&&<small>{hint}</small>}
+    </section>}
+   <button className="jr-main" onClick={current?()=>personalAction(selected):follow}>{current?.btn||button}<Icon d={I.arrow} size={16} color="#001831"/></button>
+  </section>
+  <details className="prep-total">
+   <summary><img src={journeyArt("friends")} alt=""/><b>{groupOnly?"Что входит в план":"Готовность поездки"}</b>{!groupOnly&&<strong>{common.pct}%</strong>}</summary>
+   <small>Разделы влияют на итог по-разному. Личные сборы и голосования сюда не входят.</small>
+   {groups.map(g=><button key={g.key} onClick={()=>choose(g.key)}>
+    <span>{g.label}</span><small>{g.text}</small> ›
+   </button>)}
+   {people.length>1&&<><h3>Личная подготовка участников</h3>
+   {people.map(({person,score})=><button key={person.id} onClick={()=>showPerson(person)}>
+    <span>{person.name}</span><small>{score.total?score.done+" из "+score.total+" · "+score.pct+"%":"Нет задач"}</small> ›
+   </button>)}</>}
+  </details>
+ </>
+}
 
 function Departure({trip,clock,onClick}){
   const flight=clock.timeline.find(x=>x.type==="flight"&&x.raw?.direction!=="return"&&x.date>=clock.today&&x.date<=trip.df);
@@ -7959,18 +8008,6 @@ function Departure({trip,clock,onClick}){
       return <span key={i} data-start={i===gap} data-current={!i}>{["Вс","Пн","Вт","Ср","Чт","Пт","Сб"][d.getDay()]}<strong>{d.getDate()}</strong></span>
     })}</span>:<span className="jr-path">Сегодня · {fmtShort(parseDay(clock.today))} <i><img alt="" src={atlasArt("plane")} style={{left:Math.min(96,Math.max(4,100-gap*100/30))+"%"}}/></i> {fmtShort(parseDay(day))}</span>}
   </button>
-}
-function PlanFocus({options,act,pct,run,choose}){
-  const [selected,setSelected]=useState("");
-  const current=options.find(o=>o.key===selected);
-  return <section className="jr-focus">
-    <JourneyProgress pct={pct}/>
-    <nav className="jr-options">{options.map(o=><button key={o.key} aria-pressed={o===current} onClick={()=>setSelected(o===current?"":o.key)}>
-      <img alt="" src={planArt(o.art||o.key)}/>{o.label}<small>{o.count}</small></button>)}</nav>
-    <div><div><small>{current?<button className="jr-reset" onClick={()=>setSelected("")}>К рекомендации ↩</button>:"Рекомендуем"}</small>
-    <h2>{current?.title||act.title}</h2>{!current&&<small>{act.sub}</small>}</div></div>
-    <button className="jr-main" onClick={current?()=>choose(current.key):run}>{current?.btn||act.btn||"Открыть"} <Icon d={I.arrow} size={16} color="#001831"/></button>
-  </section>
 }
 const tripPhoto=s=>typeof s==="string"&&s.length<=9500&&/^data:image\/(jpeg|webp);base64,[a-z0-9+/]+=*$/i.test(s)?s:"";
 function Thumb({item}){
@@ -8109,11 +8146,13 @@ function journeyView(t){
   if(key==="journey") key=/гонконг|hong kong|hkg/i.test(source)?"hongkong":
     /индонез|indonesia/i.test(source)?"indonesia":/горы|альпы|лыжи|кавказ/i.test(source)?"mountain":
     /пляж|море|курорт/i.test(source)?"beach":"bag";
-  const img=["hongkong","indonesia","mountain","beach","bag"].includes(key)?journeyArt(key):atlasArt(key);
+  const img=key==="phuket"?journeyArt("phuket-isle"):["hongkong","indonesia","mountain","beach","bag"].includes(key)?journeyArt(key):atlasArt(key);
   const [a,b]=journeyTones[key] || ["#193961","#3b557a"];
   const nights=calendarGap(t.df,t.dt);
   const when=[...new Set([t.df,t.dt])].map(parseDay).filter(Boolean).map(x=>fmtShort(x)).join(" — ");
-  return {...place,img,style:{"--from":a,"--to":b},nights,
+  const region=["bangkok","phuket","hongkong","tokyo","bali","indonesia"].includes(key)?"asia":
+    ["paris","petersburg","istanbul"].includes(key)?"europe":["dubai","maldives"].includes(key)?"indian":undefined;
+  return {...place,img,region,style:{"--from":a,"--to":b},nights,
     dates:(when || "Даты пока не выбраны")+(nights>0?" · "+nights+" "+plural(nights,"ночь","ночи","ночей"):"")};
 }
 function journeyState(t,clock=tripTodayState(t)){
@@ -8145,7 +8184,7 @@ function TripCard({t,onOpen,featured=false}){
     <button className="jr-over" onClick={()=>onOpen(t.id)} aria-label={"Открыть поездку "+v.title}>
       <span>{featured&&<small className="tw-kicker">{st.live?"Сейчас в пути":"Ближайшая поездка"}</small>}<strong>{v.title}</strong> {v.detail && <span>{v.detail}</span>}
       <small>{v.dates}</small>{!st.draft&&<small>{st.label}</small>}{featured&&(routeText(t)||t.route?.codes)&&<small>{routeText(t)||t.route?.codes}</small>}</span>
-      <img src={v.img} loading="lazy" alt=""/>
+      <img src={v.img} loading={featured?"eager":"lazy"} fetchPriority={featured?"high":"auto"} alt=""/>
     </button>
     <div className="jr-meta">
       <button aria-label={"Состав группы, "+people.length} onClick={()=>onOpen(t.id,"people")}><JourneyFaces people={people} members={t.members||[]}/>{people.length>4?"+"+(people.length-4):null}{featured&&<small>{people.filter(x=>!isSlot(x)).length} из {people.length}</small>}</button>
@@ -8368,15 +8407,15 @@ function tripTimeline(t) {
 	return out.sort((a, b) => a.sort.localeCompare(b.sort));
 }
 function travelerReadiness(t, tr, budget) {
-	const docs = !isSlot(tr)&&tripBlocks(t).docs ? tripDocs(t) : [], globalDocs = t.checks && t.checks.docs || {}, state = t.travelerStates && t.travelerStates[tr.id] || {}, stateDocs = state.docs || {};
+	const docs = !isSlot(tr)&&tripBlocks(t).docs ? tripDocs(t) : [], state = t.travelerStates && t.travelerStates[tr.id] || {};
 	const items = [];
 	for (const doc of docs.filter((d) => d.required !== false)) {
-		const done = stateDocs[doc.id] !== undefined ? !!stateDocs[doc.id] : !!globalDocs[doc.id];
+		const done = documentChecked(t,tr,doc.id);
 		items.push({
 			id: `doc:${doc.id}`,
 			label: doc.name,
 			done,
-			kind: "doc"
+			kind: "doc", entry:doc.entry||t.df,days:doc.P,status:docStatus(doc,doc.entry||t.df)
 		});
 	}
 	const memberId = String(tr.memberId || "");
@@ -8605,7 +8644,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 	const replace = (trip) => {
 		if (trip) onReplaceTrip(trip);
 	};
-	const checks = t.checks || {}, docChecks = checks.docs || {}, svcChecks = checks.services || {};
+	const checks = t.checks || {}, svcChecks = checks.services || {};
 	const stays = t.stays || [], timeline = today.timeline;
 	const legacyLodgeTotal = bOn.lodging && !t.lodgingOff ? 1 + Number(stopoverNeedsHotel(t.route?.stopover)) : 0;
 	const lodgeTotal = stays.length ? stays.length : legacyLodgeTotal;
@@ -10132,7 +10171,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 		}), 80);
 	};
   useEffect(()=>{
-    document.querySelector(".jr-detail")?.scrollIntoView({block:"start"});
+
     const section=initialBlk==="extras"?"prep":initialBlk;
     if(!["tickets","lodging","transport","activities","docs","prep"].includes(section)) return;
     const timer=setTimeout(()=>document.querySelector('[data-plan-section="'+section+'"]')?.scrollIntoView({block:"start"}),100);
@@ -10147,13 +10186,20 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
   const eventCount=timeline.filter(e=>e.type!=="trip-start"&&e.type!=="trip-end").length;
   const eventLabel=eventCount+" "+plural(eventCount,"событие","события","событий");
   const cta=underway||finished||complete?"Открыть таймлайн":act.btn||"Открыть";
-  const prepOptions=[
-    ["tickets","Билеты",flightCount?tickets.done+"/"+tickets.total:"Добавить","Добавить рейс"],
-    ["lodging","Жильё",lodgeTotal?lodgeDone+"/"+lodgeTotal:"Добавить","Добавить жильё"],
-    ["docs","Документы",docsUnits.total?docsDone+"/"+docsUnits.total:"Проверить","Проверить документы"],
-    ["prep","Сборы",prepItems.length?prepItems.filter(x=>x.done).length+"/"+prepItems.length:"Добавить","Добавить задачу"]
-  ].filter(([k])=>bOn[k]).map(([key,label,count,add])=>({key,label,count,title:preview[key]|| (sectionVisible(key)?label:add),btn:sectionVisible(key)?"Открыть раздел":add}));
+  const present=travelers.filter(x=>!isSlot(x)), free=travelers.length-present.length;
+  const labels={dates:"Даты",tickets:"Билеты",lodging:"Жильё",docs:"Документы",prep:"Общие сборы",activities:"Активности",transport:"Транспорт"};
+  const groups=readinessGroups(t,docs).map(({key,items})=>{
+    const left=items.filter(([,ok])=>!ok).length;
+    const text=!left?"✓ Готово":key==="tickets"?(flightCount?"Подтвердить":"Добавить"):key==="lodging"?(stays.length?"Проверить брони":"Добавить"):"Осталось "+left;
+    return {key,label:labels[key],text};
+  });
   const choosePrep=key=>{
+    if(key==="dates")return isCreator?setDatesOpen(true):setTimelineOpen(true);
+    if(key==="plan"){
+      const panel=document.querySelector(".jr-detail .prep-total");
+      if(panel){panel.open=true;panel.scrollIntoView({block:"start"})}
+      return;
+    }
     if(!sectionVisible(key)){
       if(key==="tickets")return setFlightOpen(true);
       if(key==="docs")return goDocs?.();
@@ -10163,40 +10209,55 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
     requestAnimationFrame(()=>document.querySelector('[data-plan-section="'+key+'"]')?.scrollIntoView({block:"center",behavior:"smooth"}))
   };
   const personal=viewerTraveler&&!isSlot(viewerTraveler)?travelerReadiness(t,viewerTraveler,budget):null;
-  const personalAction=key=>{
+  const [focusId,focusOn]=useState("");
+  useEffect(()=>{
+    if(!focusId)return;
+    const el=Array.from(document.querySelectorAll("[data-prep-id]")).find(x=>x.dataset.prepId===focusId);
+    if(el){el.scrollIntoView({block:"center"});el.focus({preventScroll:true})}
+    focusOn("");
+  },[focusId]);
+  const personalAction=(key,item)=>{
     if(key==="money")return setBudgetOpen(true);
-    if(key==="ask")return setMode("group");
-    if(key==="task")return setTravelerOpen(viewerTraveler);
-    const doc=personal?.items.find(x=>x.kind==="doc"&&!x.done);
-    if(doc)return setDocOpen(docs.find(x=>x.id===doc.id.slice(4)));
-    return choosePrep("docs");
+    if(key==="ask"){setMode("group");focusOn(item?.id||"questions");return}
+    if(key==="task"){setTravelerOpen(viewerTraveler);focusOn(item?.id||"tasks");return}
+    if(item){
+      const doc=docs.find(d=>d.id===item.id.slice(4));
+      if(doc)return setDocOpen(doc);
+    }
+    setDocsExpanded(true);choosePrep("docs");
   };
   return <div>
-  <div className="jr jr-detail" style={view.style}>
+  <div className="jr jr-detail" data-region={view.region} style={view.style}>
     {!nativeBack && <button className="jr-back" onClick={onBack}>‹ Все поездки</button>}
-    <header className="jr-hero">
+    <header className="jr-hero trip-destination">
       <div><h1>{view.title}</h1>{view.detail&&<b>{view.detail}</b>}
-        <p>{view.dates}{routeText(t)&&<><br/>{routeText(t)}</>}{(underway||finished||state.draft)&&<><br/>{state.label}</>}</p></div>
-      <img src={view.img} alt=""/>
-
+        <p>{view.dates}{(underway||finished||state.draft)&&<><br/>{state.label}</>}</p></div>
+      <figure aria-hidden="true">
+        <svg viewBox="0 0 160 55"><path d="M4 48 Q43 -4 114 20" fill="none" stroke="#ffd889" strokeWidth="2" strokeDasharray="5 6" strokeLinecap="round"/></svg>
+        <img src={atlasArt("plane")} alt=""/><img src={view.img} alt="" fetchPriority="high"/>
+      </figure>
+      {itinerary(t).length>1&&<p className="trip-stops">{routeText(t)}</p>}
     </header>
     {!underway&&!finished&&!state.draft&&<Departure trip={t} clock={today} onClick={()=>isCreator?setDatesOpen(true):setTimelineOpen(true)}/>}
     {isCreator&&datesOpen&&<RouteSettings trip={t} save={creatorUpd} close={()=>setDatesOpen(false)}/>}
 
 
     <div className="jr-people">
-      <button onClick={()=>setPeopleOpen(true)} aria-label="Состав группы"><JourneyFaces people={travelers} members={members}/><span>{travelers.filter(x=>!isSlot(x)).length} из {travelers.length}</span></button>
+      <button onClick={()=>setPeopleOpen(true)} aria-label="Состав группы"><JourneyFaces people={present.slice(0,2)} members={members}/><span className="trip-members">{present.length} {plural(present.length,"участник","участника","участников")}{free>0&&<small>{free} {plural(free,"место","места","мест")} свободно</small>}</span></button>
       {isCreator&&<button aria-label="Пригласить участника" onClick={invite}>＋</button>}
       <button className="jr-settings" aria-label="Настройки поездки" onClick={showSettings}>
         <svg viewBox="0 0 24 24" height="22" width="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></svg>
       </button>
-      <button onClick={showSettings}>{publication.active?"Публичная":"Закрытая"}</button>
+      <button onClick={showSettings}>{!publication.active&&<svg aria-hidden="true" width="14" height="16" viewBox="0 0 16 18" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="2" y="7" width="12" height="9" rx="2"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg>}{publication.active?"Публичная":"Закрытая"}</button>
     </div>
     <div className="jr-tabs">{[["trip","Поездка"],["group","Группа"]].map(([k,l])=>
       <button key={k} aria-pressed={mode===k} onClick={()=>setMode(k)}>{l}{k==="group"&&polls.some(q=>q.status==="open")?" · "+polls.filter(q=>q.status==="open").length:""}</button>)}</div>
     {mode==="trip"?<>
       {underway?<DayPlan clock={today} glyph={timelineGlyph} open={e=>{setAnchor(e?.id);setTimelineOpen(true)}} reminder={!complete&&act.block&&act.title} run={runNextAction}/>:
-      !finished&&!state.draft&&(!complete||personal?.items.some(x=>!x.done))?<FocusSwitch key={t.id} personal={personal} common={p} options={prepOptions} act={act} run={complete?()=>setTimelineOpen(true):runNextAction} choose={choosePrep} personalAction={personalAction} expenses={viewerDebtCount?viewerDebtCount+" к оплате":"Нет долгов"}/>:
+      !finished&&!state.draft&&(!complete||personal?.items.some(x=>!x.done)||viewerDebtCount>0)?<PrepPanel key={t.id} personal={personal} common={p} groups={groups}
+        people={present.map(person=>({person,score:travelerReadiness(t,person,budget)}))} showPerson={setTravelerOpen}
+        debts={budget.groups.filter(g=>g.myBalance<-.01).map(g=>({id:g.currency,label:"К оплате · "+money(-g.myBalance,g.currency),kind:"money",done:false}))}
+        act={act} run={runNextAction} choose={choosePrep} personalAction={personalAction} expenses={viewerDebtCount?viewerDebtCount+" к оплате":"Нет долгов"}/>:
       (      <section className="jr-focus">
         {!underway&&!finished&&!state.draft&&<JourneyProgress pct={p.pct}/>}
         <div><div><small>{underway?state.moment:finished?state.phase.label:complete?"Подготовка завершена":"Следующий шаг"}</small>
@@ -10207,7 +10268,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
         <button className="jr-main" onClick={underway||finished||complete?()=>setTimelineOpen(true):runNextAction}>{cta} <Icon d={I.arrow} size={16} color="#001831"/></button>
       </section>)}
 
-      {unseenActivity>0&&<button className="jr-news" onClick={openActivity}><img alt="" src={journeyArt("bell")}/><span><b>Что нового · {unseenActivity}</b><small>{latestActivity?.text}</small></span><Icon d={I.chevR} color="#cef0ff" size={15}/></button>}
+      {unseenActivity>0&&<button className="jr-news" onClick={openActivity}><img alt="" src={journeyArt("bell")}/><span><b>Что нового · {unseenActivity}</b><small>{String(latestActivity?.text||"Открыть историю").replace(/Загранпаспорт 6\+ мес[^·]*/i,"Загранпаспорт")}</small></span><Icon d={I.chevR} color="#cef0ff" size={15}/></button>}
       <div className="jr-quick">
         <button onClick={()=>setBudgetOpen(true)}><img alt="" src={journeyArt("budget")}/><b>Бюджет</b><small>{budgetLabel}</small></button>
         <button onClick={()=>setTimelineOpen(true)}><img alt="" src={journeyArt("calendar")}/><b>Таймлайн</b><small>{eventLabel}</small></button>
@@ -10262,7 +10323,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
         {sectionVisible("transport") && <><SectionHead k="transport" title="Транспорт" sub={(t.transport || []).length ? `${(t.transport || []).filter((x) => x.done).length} из ${(t.transport || []).length} подтверждено` : "Авто, поезд, паром или трансфер"} done={(t.transport || []).filter((x) => x.done).length} total={(t.transport || []).length} action={() => startAdd("transport")} />{open.transport && <div className="jr-expanded">{(t.transport || []).length ? (t.transport || []).map((x) => <PlanRow key={x.id} kind="transport" item={x} />) : <Empty>Транспорт пока не добавлен.</Empty>}<button className="tw-add" onClick={()=>startAdd("transport")}>＋ Добавить транспорт</button></div>}</>}
         {sectionVisible("activities") && <><SectionHead k="activities" title="Активности" sub={(t.activities || []).length ? `${(t.activities || []).filter((x) => x.done).length} из ${(t.activities || []).length} подтверждено` : "Рестораны, места и активности"} done={(t.activities || []).filter((x) => x.done).length} total={(t.activities || []).length} action={() => startAdd("activities")} />{open.activities && <div className="jr-expanded">{(t.activities || []).length ? (t.activities || []).map((x) => <PlanRow key={x.id} kind="activities" item={x} />) : <Empty>Активностей пока нет.</Empty>}<button className="tw-add" onClick={()=>startAdd("activities")}>＋ Добавить событие</button></div>}</>}
         {sectionVisible("docs") && <><SectionHead k="docs" title="Документы" sub={docsUnits.total ? `${docsDone} из ${docsUnits.total} личных документов готово` : "Для этой поездки обязательных документов нет"} done={docsDone} total={docsUnits.total} />{open.docs && (() => {
-		const ts = t.travelerStates && viewerTraveler && t.travelerStates[viewerTraveler.id], stateFor = (doc) => ts && ts.docs && ts.docs[doc.id] !== undefined ? !!ts.docs[doc.id] : !!docChecks[doc.id], sorted = [...docs].sort((a, b) => Number(stateFor(a)) - Number(stateFor(b))), shown = docsExpanded ? sorted : sorted.slice(0, Math.min(5, sorted.length)), left = sorted.length - shown.length;
+		const stateFor = doc=>documentChecked(t,viewerTraveler,doc.id), sorted = [...docs].sort((a, b) => Number(stateFor(a)) - Number(stateFor(b))), shown = docsExpanded ? sorted : sorted.slice(0, Math.min(5, sorted.length)), left = sorted.length - shown.length;
 		return <div className="jr-expanded">{shown.map((doc) => {
 			const myDone = stateFor(doc);
 			return <div key={doc.id} style={{
@@ -10314,7 +10375,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
         {isCreator&&<button onClick={invite}>＋ Пригласить участника</button>}
         <button onClick={openActivity}>История изменений ›</button>
       </div>
-      <div className="jr-polls">
+      <div className="jr-polls" tabIndex={-1} data-prep-id="questions">
 
       <div style={{
 		display: "flex",
@@ -10345,7 +10406,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 			if (counts[v] != null) counts[v]++;
 		});
 		const myVote = q.votes && q.votes[meId], resolved = (q.options || []).find((o) => o.id === q.resolvedOptionId);
-		return <div key={q.id} style={{
+		return <div tabIndex={-1} data-prep-id={"ask:"+q.id} key={q.id} style={{
 			background: "#112f4e",
 			border: `1px solid ${q.status === "open" ? "#8fdcff" + "55" : T.line}`,
 			borderRadius: 17,
@@ -11491,9 +11552,8 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 
     {docOpen && (() => {
 		const info = docInfoFor(docOpen), links = (info.links || []).filter((l) => l.url), supported = !!(docConfig((docOpen.sourceId||docOpen.id), docOpen.name, docOpen.country) || REQUEST_DOCS[(docOpen.sourceId||docOpen.id)]);
-		const myState = viewerTraveler && t.travelerStates && t.travelerStates[viewerTraveler.id] && t.travelerStates[viewerTraveler.id].docs;
-		const myDone = viewerTraveler ? myState && myState[docOpen.id] !== undefined ? !!myState[docOpen.id] : !!docChecks[docOpen.id] : false;
-		return <Overlay journey onClose={() => setDocOpen(null)}><SheetHead art="docs" title={docOpen.name} onClose={() => setDocOpen(null)} /><div style={{
+		const myDone=documentChecked(t,viewerTraveler,docOpen.id);
+    return <Overlay journey onClose={() => setDocOpen(null)}><SheetHead art="docs" title={docOpen.name} onClose={() => setDocOpen(null)} /><div style={{
 			display: "flex",
 			gap: 6,
 			flexWrap: "wrap",
@@ -12227,17 +12287,41 @@ function PublicTripPreview({ trip, onClose, onOpenOwn, profile, setToast }) {
     </form>}
   </div></FullScreenOverlay>;
 }
-function RoutesScreen({ trips, publicTrips, publicLoading, reloadPublic, publicMore, loadMorePublic, profile, setToast, onOpenTrip, onNewTrip, onSearch, saved, onUnlike, onOpenSaved, recent, onClearRecent, onRunRecent }) {
-	const [catalog, setCatalog] = useState(false), [pubOpen, setPubOpen] = useState(null), [history, setHistory] = useState(false), [filterOpen, setFilterOpen] = useState(false), [publicFilters, setPublicFilters] = useState(PUBLIC_FILTER_DEFAULTS), [likedPublic, setLikedPublic] = useState(() => {
-		const x = store.get("public_likes", []);
-		return Array.isArray(x) ? x : [];
-	});
-  useEffect(()=>{document.querySelector(".jr-list")?.scrollIntoView({block:"start"})},[]);
+function tripLists(trips){
   const rows=trips.map(t=>({t,key:tripPhase(t,tripClock(t).today).key}));
   const live=rows.filter(x=>x.key==="in_trip");
   const upcoming=rows.filter(x=>!["completed","cancelled","draft","in_trip"].includes(x.key)).sort((a,b)=>a.t.df.localeCompare(b.t.df));
   const drafts=rows.filter(x=>x.key==="draft");
   const past=rows.filter(x=>["completed","cancelled"].includes(x.key)).sort((a,b)=>(b.t.dt||"").localeCompare(a.t.dt||""));
+  return {live,upcoming,drafts,past};
+}
+function useTripArtwork(trips){
+  const cached=useRef(new Map());
+  useEffect(()=>{
+    const {live,upcoming}=tripLists(trips);
+    const paths=new Set([journeyArt("bag"),journeyArt("friends")]);
+    for(const {t} of [...live,...upcoming].slice(0,2))paths.add(journeyView(t).img);
+    if(live.length+upcoming.length){
+      for(const key of ["docs","prep","budget","calendar","star","bell"])paths.add(planArt(key));
+    }
+    for(const src of cached.current.keys())if(!paths.has(src))cached.current.delete(src);
+    for(const src of paths){
+      if(cached.current.has(src))continue;
+      const img=new Image();
+      cached.current.set(src,img);
+      img.onerror=()=>cached.current.delete(src);
+      img.src=src;
+      img.decode?.().catch(()=>{});
+    }
+  },[trips]);
+}
+function RoutesScreen({ trips, publicTrips, publicLoading, reloadPublic, publicMore, loadMorePublic, profile, setToast, onOpenTrip, onNewTrip, onSearch, saved, onUnlike, onOpenSaved, recent, onClearRecent, onRunRecent }) {
+	const [catalog, setCatalog] = useState(false), [pubOpen, setPubOpen] = useState(null), [history, setHistory] = useState(false), [filterOpen, setFilterOpen] = useState(false), [publicFilters, setPublicFilters] = useState(PUBLIC_FILTER_DEFAULTS), [likedPublic, setLikedPublic] = useState(() => {
+		const x = store.get("public_likes", []);
+		return Array.isArray(x) ? x : [];
+	});
+
+  const {live,upcoming,drafts,past}=tripLists(trips);
   const groups=[["live","Сейчас",live],["soon","Предстоящие",upcoming],["draft","Черновики",drafts],["past","Архив",past]].filter(g=>g[2].length);
   const stats=[
     live.length && "Сейчас в пути",
@@ -13970,6 +14054,7 @@ function App() {
 	const [svcOpen, setSvcOpen] = useState(false);
 	const [sessionReady, setSessionReady] = useState(() => !tgInitData()), [sessionError, setSessionError] = useState(false);
 	const [trips, setTrips] = useState(() => tgInitData() ? [] : store.get("trips", []));
+  useTripArtwork(trips);
 	const cacheAuthorized = useRef(!tgInitData()), syncAttempts = useRef({}), syncBlocked = useRef({}), searchSequence = useRef(0);
 	const syncTimers = useRef({}), mutationQueues = useRef({}), runningMutations = useRef({}), syncRunning = useRef({}), tripsRef = useRef([]);
 	const [syncStates, setSyncStates] = useState({});
@@ -15346,7 +15431,7 @@ input:not([type=checkbox]):not([type=radio]),textarea,select{min-width:0;max-wid
 		zIndex: 30,
 		pointerEvents: "none"
 	}}><Logo home={tab === "home" || tab === "routes" || tab === "docs" || tab === "hotels" || tab === "profile"} /></div>
-      <div key={top==="detail"?"flight-details":top==="results"?"results"+searchSequence.current:"main"} style={{
+      <div key={top==="detail"?"flight-details":top==="results"?"results"+searchSequence.current:tab+(top==="trip"?"-trip":"-main")} style={{
 		flex: 1,
 		overflowY: "auto",
 		overscrollBehavior: "contain",

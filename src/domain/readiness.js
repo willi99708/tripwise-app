@@ -64,22 +64,22 @@ export function pendingTasks(t) {
     service: b.prep && t.servicesAdded?.find(id=>!t.checks?.services?.[id])
   };
 }
-export function calculateReadiness(t, requiredDocuments = []) {
+export function readinessGroups(t, requiredDocuments = []) {
 	const b = tripBlocks(t), checks = t.checks || {}, svcChecks = checks.services || {};
 	const docs = b.docs ? requiredDocuments : [], groups = [];
 	const hasFlight = !!t.route || (t.flightJourneys || []).length > 0 || (t.manualFlights || []).length > 0;
-	groups.push({
+	groups.push({key:"dates",
 		w: 15,
 		items: [["dates", !!t.df && !!t.dt && t.df <= t.dt]]
 	});
-	if (b.tickets) groups.push({
+	if (b.tickets) groups.push({key:"tickets",
 		w: 25,
 		items: [["tickets", hasFlight && ticketSummary(t).all]]
 	});
 	if (b.lodging && (!t.df || !t.dt || t.df !== t.dt)) {
 		const stays = t.stays || [], xs = stays.length ? stays.map((x) => ["stay:" + x.id, !!x.done]) : [["lodging", false]];
 		if (stays.length) xs.push(["lodgingCoverage", !lodgingGap(t)]);
-		groups.push({
+		groups.push({key:"lodging",
 			w: 25,
 			items: xs
 		});
@@ -91,26 +91,30 @@ export function calculateReadiness(t, requiredDocuments = []) {
 			const c = tripDocCompletion(t, d);
 			for (let i = 0; i < c.total; i++) docItems.push([`doc:${d.id}:${i}`, i < c.done]);
 		}
-		groups.push({
+		groups.push({key:"docs",
 			w: 25,
 			items: docItems
 		});
 	}
-	if (b.transport && (t.transport || []).length) groups.push({
+	if (b.transport && (t.transport || []).length) groups.push({key:"transport",
 		w: 15,
 		items: (t.transport || []).map((x) => ["transport:" + x.id, !!x.done])
 	});
 	const prep = [...(t.custom || []).filter((x) => !x.budgetOnly && x.required !== false).map((x) => ["c:" + x.id, !!x.done]), ...(t.servicesAdded || []).map((id) => ["svc:" + id, !!svcChecks[id]])];
-	if (b.prep && prep.length) groups.push({
+	if (b.prep && prep.length) groups.push({key:"prep",
 		w: 10,
 		items: prep
 	});
 	const requiredActs = (t.activities || []).filter((x) => x.required === true);
-	if (b.activities && requiredActs.length) groups.push({
+	if (b.activities && requiredActs.length) groups.push({key:"activities",
 		w: 10,
 		items: requiredActs.map((x) => ["activity:" + x.id, !!x.done])
 	});
-	if (!groups.length) return {
+	return groups;
+}
+export function calculateReadiness(t, requiredDocuments = []) {
+ const groups=readinessGroups(t,requiredDocuments);
+ if (!groups.length) return {
 		done: 0,
 		total: 0,
 		pct: 0

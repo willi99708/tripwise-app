@@ -1,0 +1,35 @@
+/* One content column and a single, consistently tinted Natural Earth layer. */
+.app-root{
+ --page-inset:clamp(14px,4.1vw,17px);
+ --heading-height:clamp(142px,43vw,181px);
+ isolation:isolate;
+}
+.app-root :is(.tw-home,.jr-list,.jr-detail,.jr-catalog,.docs-shell,.tw-benefits,.account,.fl){
+ position:relative;width:100%;min-width:0;max-width:100%;
+ padding-inline:var(--page-inset);box-sizing:border-box;
+}
+.app-root .jr-dock{padding-inline:var(--page-inset)}
+.app-root :is(.tw-home,.jr-list,.jr-detail,.jr-catalog,.docs-shell,.tw-benefits,.account,.fl:not(.fl-buy))::before{
+ content:"";position:absolute;inset:0 0 auto;z-index:-1;pointer-events:none;
+ height:var(--heading-height);
+ background:url(/graphics/atlas/world.svg) var(--map-center,50% 0%) / var(--map-scale,100%) auto no-repeat;
+ opacity:.58;
+ -webkit-mask-image:linear-gradient(#000 74%,transparent);
+ mask-image:linear-gradient(#000 74%,transparent);
+}
+.jr-list,.jr-catalog{--map-center:88% 31%;--map-scale:169%}
+.tw-benefits{--map-center:8% 30%;--map-scale:175%}
+.docs-shell{--map-center:55% 14%;--map-scale:220%}
+.account{--map-center:60% 65%;--map-scale:193%}
+.jr-detail[data-region=asia]{--map-center:92% 43%;--map-scale:230%}
+.jr-detail[data-region=europe]{--map-center:55% 17%;--map-scale:230%}
+.jr-detail[data-region=indian]{--map-center:78% 53%;--map-scale:220%}
+.app-root :is(.tw-home,.jr-list,.tw-benefits,.docs-shell)>header:first-child{
+ min-height:var(--heading-height);padding-block:0 6px;
+}
+.app-root :is(.docs-shell,.tw-benefits)>header:first-child{margin-bottom:12px}
+.app-root .account>header{min-height:var(--heading-height);margin-bottom:12px;padding-block:0 6px}
+@media(prefers-reduced-motion:no-preference){
+ .prep-checks,.prep-next{animation:prep-enter .15s ease-out}
+ @keyframes prep-enter{from{opacity:.68;transform:translateY(-3px)}to{opacity:1;transform:none}}
+}

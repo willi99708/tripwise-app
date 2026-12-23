@@ -3,7 +3,7 @@
 .tw-nav-art{width:26px;height:26px;padding-top:2px;max-width:24px;object-fit:contain;object-position:center bottom;opacity:.85}
 [aria-current=page] .tw-nav-art{max-width:26px;padding-top:0;opacity:1}
 .tw-home{
-  --gutter:clamp(14px,4.1vw,17px);
+  --gutter:var(--page-inset);
   --space:12px;
   --tile-gap:8px;
   position:relative;isolation:isolate;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space);
@@ -15,13 +15,7 @@
   position:relative;isolation:isolate;display:flex;align-items:center;
   min-height:clamp(142px,43vw,181px);padding:0 0 6px;
 }
-.tw-home::before{
-  content:"";position:absolute;inset:0 0 auto;aspect-ratio:720/310;z-index:-1;pointer-events:none;
-  background:url(/graphics/atlas/world.svg) center top/100% auto no-repeat;
-  -webkit-mask-image:linear-gradient(#000 74%,transparent);
-  mask-image:linear-gradient(#000 74%,transparent);
-  opacity:.58;
-}
+
 .tw-home header::after{
   content:"";position:absolute;right:1%;top:46%;transform:translateY(-50%);
   width:44%;aspect-ratio:1.2;background:url(/graphics/atlas/passport.webp) center/contain no-repeat;

@@ -3,7 +3,7 @@
 .kit-art.kit-hotel{background-position:100% 0}
 .kit-art.kit-pass{width:34%;max-width:128px;background-position:0 100%}
 .kit-art.kit-check{width:50px;background-position:100% 100%}
-.docs-shell{padding:0 clamp(14px,4vw,17px) 28px;font:450 15px/1.4 "Golos Text",sans-serif;color:#f8fbff;background:url(/graphics/atlas/world.svg) center top/100% auto no-repeat;overflow-wrap:anywhere}
+.docs-shell{padding:0 var(--page-inset,16px) 28px;font:450 15px/1.4 "Golos Text",sans-serif;color:#f8fbff;overflow-wrap:anywhere}
 .docs-shell header{display:flex;align-items:center;justify-content:space-between;min-height:clamp(135px,38vw,159px)}
 .docs-shell h1,.docs-shell h2{font:800 clamp(22px,7.1vw,30px)/1.11 Manrope,sans-serif;letter-spacing:-.03em;margin:0}
 .docs-shell h1 span{color:#a1d9ff}
