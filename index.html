@@ -1,15 +1,38 @@
 <!doctype html>
 <html lang="ru">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <!-- ВАЖНО: свежий Telegram SDK. Без него requestFullscreen / disableVerticalSwipes / BackButton не существуют. -->
-    <script src="https://telegram.org/js/telegram-web-app.js?59"></script>
-    <title>TripWiseAI</title>
-
-  </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.jsx"></script>
-  </body>
+ <head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+  <meta name="theme-color" content="#001831"/>
+  <title>TripWiseAI</title>
+  <link rel="preload" as="image" href="/graphics/atlas/plane.webp"/>
+  <link rel="preload" as="image" href="/graphics/trips/bag.webp"/>
+  <link rel="preload" as="image" href="/graphics/atlas/passport.webp"/>
+  <style>
+   html,body{background:#001831;margin:0}
+   #root:not(:empty)+.tw-boot{display:none}
+   .tw-boot{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;text-align:center;gap:14px;background:#001831;color:white;font:600 15px/1.4 system-ui,sans-serif}
+   .tw-boot:before{content:"";position:absolute;inset:0;pointer-events:none;background:url(/graphics/atlas/world.svg) center 43%/min(590px,140vw) auto no-repeat;opacity:.38}
+   .tw-boot>*{position:relative}
+   .tw-boot img{object-fit:contain;animation:tw-lift 2.4s ease-in-out infinite}
+   .tw-boot strong{font:bold 30px/1.15 system-ui,sans-serif;letter-spacing:-1px}
+   .tw-boot em{font-style:normal;color:#58dfed}
+   .tw-boot small{font:500 14px system-ui,sans-serif;color:#bed6ef;max-width:285px}
+   .tw-boot i{width:136px;height:4px;background:#244868;overflow:hidden;border-radius:8px}
+   .tw-boot i:before{content:"";display:block;height:100%;width:48%;background:linear-gradient(100deg,#bea5ff,#65f1d4);border-radius:8px;animation:tw-wait 1.45s ease-in-out infinite alternate}
+   .tw-boot button{background:#f6efde;color:#03203b;padding:14px 26px;border-radius:14px;border:0;font:inherit;cursor:pointer}
+   @keyframes tw-lift{50%{transform:translateY(-6px) rotate(-4deg)}}
+   @keyframes tw-wait{to{transform:translateX(109%)}}
+   @media(prefers-reduced-motion:reduce){.tw-boot img,.tw-boot i:before{animation:none}.tw-boot i:before{width:100%}}
+  </style>
+  <script defer src="https://telegram.org/js/telegram-web-app.js?59"></script>
+ </head>
+ <body>
+  <div id="root"></div>
+  <div class="tw-boot" role="status">
+   <img width="108" height="94" alt="" src="/graphics/atlas/plane.webp"/>
+   <strong>TripWise<em>AI</em></strong><i aria-hidden="true"></i><small>Загружаем поездки…</small>
+  </div>
+  <script type="module" src="/src/main.jsx"></script>
+ </body>
 </html>

@@ -1,0 +1,35 @@
+.account{width:min(100%,460px);margin:auto;padding:0 clamp(16px,5vw,22px);font:450 15px/1.4 "Golos Text",sans-serif;color:#f8fcff;overflow-wrap:anywhere}
+.account>header{display:flex;align-items:center;gap:17px;padding:21px 0 19px;position:relative;isolation:isolate}
+.account>header:before{content:"";position:absolute;inset:-10px -5vw 0;background:url(/graphics/atlas/world.svg) center 38%/cover no-repeat;opacity:.38;z-index:-1}
+.account-avatar{display:grid;place-items:center;width:76px;aspect-ratio:1;flex:none;overflow:hidden;border-radius:50%;background:linear-gradient(145deg,#287696,#443e88);border:2px solid #9cdbff61;font:800 26px Manrope,sans-serif}
+.account-avatar img{width:100%;height:100%;object-fit:cover}
+.account h1,.account h2{font:800 clamp(24px,7vw,30px)/1.18 Manrope,sans-serif;letter-spacing:-.6px}
+.account h2{font-size:20px;margin:23px 0 11px}
+.account button.account-link{display:block;padding:0;border:0;background:none;font-weight:550;color:#8fe5ff;text-align:left}
+.account button:is(.account-row,.account-defaults){display:flex;gap:12px;align-items:center;text-align:left;width:100%;border:0;background:none;color:inherit;padding:14px;font-size:16px;font-weight:600;border-radius:0}
+.account button.account-defaults{background:linear-gradient(115deg,#09385f,#006471);box-shadow:inset 0 0 0 1px #77e6ff42;border-radius:21px;padding:18px 15px;font-size:18px;gap:7px}
+.account-defaults b{display:block;color:#8ff6df;margin-top:9px;font-size:16px}
+.account :is(.account-row,.account-defaults)>span{flex:1;min-width:0}
+.account :is(.account-row,.account-defaults,.account-picker) small{display:block;font-size:14px;font-weight:420;color:#c6dced;margin-top:3px}
+.account .account-row small.attention,.account-edit [role=alert]{color:#ffdb91}
+.account>section{background:#0b2946;border:1px solid #31506a;border-radius:20px;overflow:hidden}
+.account button.account-row+.account-row{border-top:1px solid #264762}
+.account-row img,.account-defaults img{width:42px;aspect-ratio:1;object-fit:contain;flex:none}
+.account-defaults img{width:clamp(46px,16vw,74px)}
+.account>footer{text-align:center;padding:21px;color:#91acc4;font-size:13px}
+.account-edit,.account-edit label{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;color:#ebf5ff}
+.account-edit label{gap:6px;font-weight:550}
+.account-edit p{color:#bfd4e7}
+.account-edit :is(input,select){appearance:none;width:100%;min-width:0;min-height:48px;padding:11px;border-radius:13px;font:400 16px "Golos Text",sans-serif;color-scheme:dark;box-sizing:border-box}
+.account-edit select{appearance:auto}
+.account-edit :is(.account-switch,.account-picker),.account-list button{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#0b2b47;border:1px solid #2b4b67;border-radius:14px;width:100%;padding:13px;text-align:left}
+.account-edit .account-picker>span,.account-list button[aria-pressed=true]{color:#88f7e3}
+.account-edit button.jr-primary{position:sticky;bottom:0;z-index:1;width:100%;background:#f7efdc;color:#051c35;border:0;font-weight:700;min-height:48px;border-radius:15px}
+.account-tabs{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.account-tabs button[aria-pressed=true]{background:#28577d;border-color:#6fbce6}
+.account-list{height:38vh;height:38dvh;overflow:auto;overscroll-behavior:contain}
+.account-list button{border-radius:0;border-width:0 0 1px}
+.account button:focus-visible,.account-edit button:focus-visible{outline:2px solid #6aeed5;outline-offset:-3px}
+.account button:active,.account-edit button:active{filter:brightness(1.23)}
+@media(max-width:360px){.account button.account-row{padding:12px 10px;gap:9px}.account-row img{width:36px}.account-tabs button{font-size:13px}}
+.account-edit button:disabled{opacity:.55;cursor:default}

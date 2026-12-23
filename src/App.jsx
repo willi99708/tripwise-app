@@ -1,3 +1,5 @@
+import "./account.css";
+import { defaultAirport, changeDefault, passportStatus, picked, legacySelections } from "./domain/profile.js";
 import "./documents.css";
 import "./deals.css";
 import {hotelOffers,providers,providerOffers} from "./domain/hotel-offers.js";
@@ -1950,18 +1952,6 @@ async function deleteTripOnServer(tripId) {
 	if (!d.ok) console.warn("[TripWiseAI] delete-trip failed", d.error);
 	return d;
 }
-function syncNotifyPrefs(prefs) {
-	const initData = tgInitData();
-	if (!initData) return;
-	fetch(API_BASE + "?action=notify-prefs", {
-		method: "POST",
-		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({
-			initData,
-			prefs
-		})
-	}).catch((e) => console.warn("[TripWiseAI] notify-prefs failed", e));
-}
 const rub = (n) => n == null ? "—" : Math.round(n).toLocaleString("ru-RU") + " ₽";
 const hm = (min) => {
 	if (!min || min <= 0) return "—";
@@ -2751,10 +2741,10 @@ const addIsoDays = (v, n) => {
 	d.setDate(d.getDate() + n);
 	return localDay(d);
 };
-function AirportPicker({ title, onPick, onClose }) {
+function AirportPicker({ title, onPick, onClose, journey=false }) {
 	const [q, setQ] = useState("");
 	const list = filterAirports(q).slice(0, 60);
-	return <Overlay onClose={onClose}>
+	return <Overlay journey={journey} zIndex={journey?110:90} onClose={onClose}>
     <SheetHead title={title} onClose={onClose} />
     <div style={{
 		display: "flex",
@@ -3598,395 +3588,142 @@ function Detail({r,query,onBack,onEdit,liked,onLike,onShare,goHotels,onTakeTrip,
  </main>
 }
 
-function NotifyToggle({ label, sub, icon, on, onToggle }) {
-	return <div onClick={onToggle} className="press" style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 12,
-		padding: "13px 14px",
-		cursor: "pointer"
-	}}>
-    <span style={{
-		fontSize: 18,
-		width: 24,
-		textAlign: "center",
-		flexShrink: 0
-	}}>{icon}</span>
-    <div style={{
-		flex: 1,
-		minWidth: 0
-	}}><div style={{
-		fontSize: 13.5,
-		color: T.text,
-		fontWeight: 600
-	}}>{label}</div><div style={{
-		fontSize: 12,
-		color: T.subd,
-		marginTop: 1
-	}}>{sub}</div></div>
-    <div style={{
-		width: 42,
-		height: 25,
-		borderRadius: 999,
-		background: on ? T.violet : T.line2,
-		position: "relative",
-		transition: "background .18s",
-		flexShrink: 0
-	}}>
-      <div style={{
-		position: "absolute",
-		top: 2.5,
-		left: on ? 20 : 2.5,
-		width: 20,
-		height: 20,
-		borderRadius: 999,
-		background: "#fff",
-		transition: "left .18s"
-	}} />
-    </div>
-  </div>;
+const profileSections={
+ defaults:"Настройки поездок",passport:"Загранпаспорт",contacts:"Контакты и работа",
+ notifications:"Уведомления",saved:"Сохранённые билеты",privacy:"Данные и хранение"
+};
+function ProfilePanel({section,profile,notifyPrefs,onNotifyChange,onProfileSave,onClose,setToast,saved,onOpenSaved}) {
+ const [values,update]=useState(()=>({...profile,dob:profile.dob||profile.birthDate||"",pexp:profile.pexp||profile.passportExpiry||"",nation:profile.nation||profile.citizenship||""}));
+ const [prefs,setPrefs]=useState(notifyPrefs);
+ const [busy,lock]=useState(false),[error,fail]=useState(""),[airport,showAirport]=useState(false);
+ const set=(k,v)=>{fail("");update(p=>({...p,[k]:v}));};
+ const field=(key,label,type="text",placeholder="")=><label>{label}<input type={type} placeholder={placeholder} value={values[key]||""} onChange={e=>set(key,e.target.value)} maxLength={180}/></label>;
+ const submit=async e=>{
+  e.preventDefault();
+  if(busy)return;
+  fail("");
+  if(section==="passport"){
+   if(values.dob>localDay())return fail("Проверьте дату рождения.");
+   if(values.pexp&&values.dob&&values.pexp<=values.dob)return fail("Срок паспорта должен заканчиваться после даты рождения.");
+   if([values.surname,values.given].some(x=>x&&/[^a-z .'-]/i.test(x)))return fail("Укажите имя и фамилию латиницей, как в паспорте.");
+  }
+  lock(true);
+  try{
+   if(section==="notifications"){
+    const r=await onNotifyChange(prefs);
+    if(!r.ok)return fail(r.error);
+   }else{
+    const keys=section==="defaults"?["homeAirport","homeCity","homeCountry","defaultCurrency"]:section==="passport"?["surname","given","dob","sex","nation","passport","pexp","birthPlace"]:["email","phone","homeAddr","occupation","employer"];
+    const next={...profile};
+    for(const k of keys)next[k]=String(values[k]||"").trim();
+    if(section==="passport"){
+     delete next.passportExpiry;delete next.birthDate;delete next.citizenship;
+    }
+    if(section==="defaults")next.defaultCurrency=next.defaultCurrency||"EUR";
+    const r=await onProfileSave(next);
+    if(!r.ok)return fail("Не удалось сохранить на устройстве. Проверьте доступ к хранилищу.");
+   }
+   onClose();setToast("Настройки сохранены");
+  }finally{lock(false);}
+ };
+ const origin=defaultAirport(values,AIRPORTS);
+ return <Overlay journey onClose={onClose}>
+  <SheetHead title={profileSections[section]} onClose={onClose}/>
+  <form className="account-edit" onSubmit={submit}>
+   {section==="defaults"&&<>
+    <p>Для поиска билетов и новых поездок. Созданные поездки останутся без изменений.</p>
+    <button type="button" className="account-picker" onClick={()=>showAirport(true)}>Откуда летите<span>{origin?origin.city+" · "+origin.code:values.homeAirport||"Выбрать"} ›</span></button>
+    {(origin||values.homeAirport)&&<button type="button" className="account-link" onClick={()=>update(p=>({...p,homeAirport:"",homeCity:""}))}>Сбросить город вылета</button>}
+    {field("homeCountry","Страна проживания")}
+    <label>Валюта бюджета<select value={values.defaultCurrency||"EUR"} onChange={e=>set("defaultCurrency",e.target.value)}>{[...new Set([...COST_CURRENCIES,values.defaultCurrency].filter(Boolean))].map(c=><option key={c}>{c}</option>)}</select></label>
+   </>}
+   {section==="passport"&&<>
+    <p>Для автозаполнения анкет. Можно указать только дату окончания, чтобы сверять её с поездками.</p>
+    {field("pexp","Действует до","date")}
+    {field("passport","Номер паспорта")}
+    {field("nation","Гражданство по паспорту")}
+    {field("surname","Фамилия латиницей","text","IVANOV")}
+    {field("given","Имя латиницей","text","IVAN")}
+    {field("dob","Дата рождения","date")}
+    <label>Пол<select value={values.sex||""} onChange={e=>set("sex",e.target.value)}><option value="">Не указан</option><option value="M">Мужской</option><option value="F">Женский</option></select></label>
+    {field("birthPlace","Место рождения")}
+   </>}
+   {section==="contacts"&&<>
+    <p>Эти данные можно будет проверить и изменить в каждой новой анкете.</p>
+    {field("email","Электронная почта","email")}
+    {field("phone","Телефон","tel")}
+    {field("homeAddr","Адрес проживания")}
+    {field("occupation","Должность")}
+    {field("employer","Место работы")}
+   </>}
+   {section==="notifications"&&<>
+    <p>{tgInitData()?"Какие сообщения получать от бота в Telegram":"Для настройки уведомлений откройте приложение в Telegram."}</p>
+    {[["deadlines","Сроки подготовки"],["group","Вопросы группы"],["changes","Дайджест изменений"]].map(([key,label])=><div className="account-switch" key={key}>{label}<MiniSwitch label={label} on={prefs[key]!==false} onChange={()=>setPrefs(p=>({...p,[key]:p[key]===false}))}/></div>)}
+   </>}
+   {section==="saved"&&<>
+    <p>Цены на момент поиска. Перед покупкой проверьте стоимость у продавца.</p>
+    {saved.map(x=><button key={x.id} className="account-picker" type="button" onClick={()=>onOpenSaved(x)}><span>{x.name}<small>{x.dates}</small></span>{rub(x.price)} ›</button>)}
+   </>}
+   {section==="privacy"&&<>
+    <p>Профиль и черновики анкет хранятся в этом браузере. После очистки данных приложения они могут исчезнуть.</p>
+    <p>При создании заполненных файлов ответы передаются серверу TripWiseAI. Отправка в Telegram доставляет файлы в личный чат с ботом.</p>
+    <p>Вопросы помощнику и текст, выбранный для редактирования, передаются для обработки. Не указывайте паспортные данные в вопросах.</p>
+    <p>В общей поездке участникам доступны отметки готовности. Поля анкеты в общий план не копируются.</p>
+   </>}
+   {error&&<p role="alert">{error}</p>}
+   {!["privacy","saved"].includes(section)&&<button type="submit" className="jr-primary" disabled={busy}>{busy?"Сохраняем…":"Сохранить"}</button>}
+  </form>
+  {airport&&<AirportPicker journey title="Город вылета" onClose={()=>showAirport(false)} onPick={a=>{
+   update(p=>({...p,homeCity:a.city,homeAirport:a.code}));showAirport(false);
+  }}/>}
+ </Overlay>;
 }
-function ProfileDataEditor({ profile, onSave, onClose }) {
-	const legacy = profile || {};
-	const [f, setF] = useState(() => ({
-		fullName: legacy.fullName || "",
-		surname: legacy.surname || "",
-		given: legacy.given || "",
-		dob: legacy.dob || legacy.birthDate || "",
-		sex: legacy.sex || "",
-		nation: legacy.nation || legacy.citizenship || "",
-		passport: legacy.passport || "",
-		pexp: legacy.pexp || legacy.passportExpiry || "",
-		birthPlace: legacy.birthPlace || "",
-		homeAddr: legacy.homeAddr || "",
-		occupation: legacy.occupation || "",
-		employer: legacy.employer || "",
-		email: legacy.email || "",
-		phone: legacy.phone || "",
-		homeCity: legacy.homeCity || "",
-		homeCountry: legacy.homeCountry || "",
-		homeAirport: legacy.homeAirport || "",
-		defaultCurrency: legacy.defaultCurrency || "EUR"
-	}));
-	const st = {
-		width: "100%",
-		background: T.card,
-		border: `1px solid ${T.line}`,
-		borderRadius: 12,
-		padding: "11px 12px",
-		color: T.text,
-		outline: "none",
-		marginTop: 5,
-		colorScheme: "dark"
-	};
-	const set = (k, v) => setF((x) => {
-		const n = {
-			...x,
-			[k]: v
-		};
-		if (k === "homeCity") {
-			const a = AIRPORTS.find((z) => z.city.toLowerCase() === String(v || "").trim().toLowerCase());
-			if (a && !n.homeCountry) n.homeCountry = a.country;
-			if (a && !n.homeAirport) n.homeAirport = a.code;
-		}
-		return n;
-	});
-	const row = (k, label, type = "text", ph = "") => <div style={{ marginBottom: 11 }}><div style={{
-		fontSize: 12,
-		color: T.subd,
-		fontWeight: 700
-	}}>{label}</div><input type={type} value={f[k] || ""} onChange={(e) => set(k, e.target.value)} placeholder={ph} style={st} /></div>;
-	return <FullScreenOverlay onClose={onClose}><SheetHead title="Данные путешественника" onClose={onClose} />
-    <div style={{
-		fontSize: 12,
-		color: T.subd,
-		lineHeight: 1.5,
-		marginBottom: 14
-	}}>TripWise использует профиль для автоподстановки и определения, нужны ли международные документы. Все данные профиля, паспортные реквизиты и ответы визовых анкет хранятся локально на этом устройстве и не передаются третьим лицам или внешним сервисам.</div>
-    <div style={{
-		fontFamily: "Sora,sans-serif",
-		fontSize: 12.5,
-		fontWeight: 800,
-		color: T.text,
-		marginBottom: 7
-	}}>Как в загранпаспорте</div>
-    <div style={{
-		display: "grid",
-		gridTemplateColumns: "repeat(2,minmax(0,1fr))",
-		gap: 9
-	}}>{row("surname", "Фамилия", "text", "IVANOV")}{row("given", "Имя", "text", "IVAN")}</div>
-    <div style={{
-		display: "grid",
-		gridTemplateColumns: "repeat(2,minmax(0,1fr))",
-		gap: 9
-	}}>{row("dob", "Дата рождения", "date")}{<div style={{ marginBottom: 11 }}><div style={{
-		fontSize: 12,
-		color: T.subd,
-		fontWeight: 700
-	}}>Пол</div><select value={f.sex || ""} onChange={(e) => set("sex", e.target.value)} style={st}><option value="">Не указан</option><option value="M">Мужской</option><option value="F">Женский</option></select></div>}</div>
-    {row("nation", "Гражданство", "text", "Россия")}{row("birthPlace", "Место рождения", "text", "Москва, Россия")}
-    {row("passport", "Номер загранпаспорта", "text", "72 1234567")}{row("pexp", "Паспорт действителен до", "date")}
-    <div style={{
-		fontFamily: "Sora,sans-serif",
-		fontSize: 12.5,
-		fontWeight: 800,
-		color: T.text,
-		margin: "5px 0 7px"
-	}}>Дом и контакты</div>
-    <div style={{
-		display: "grid",
-		gridTemplateColumns: "repeat(2,minmax(0,1fr))",
-		gap: 9
-	}}>{row("homeCity", "Родной город", "text", "Москва")}{row("homeCountry", "Страна проживания", "text", "Россия")}</div>
-    {row("homeAddr", "Адрес проживания", "text", "Москва, ...")}
-    <div style={{
-		display: "grid",
-		gridTemplateColumns: "repeat(2,minmax(0,1fr))",
-		gap: 9
-	}}>{row("email", "Email", "email")}{row("phone", "Телефон", "tel", "+7…")}</div>
-    <div style={{
-		fontFamily: "Sora,sans-serif",
-		fontSize: 12.5,
-		fontWeight: 800,
-		color: T.text,
-		margin: "5px 0 7px"
-	}}>Работа и настройки</div>
-    <div style={{
-		display: "grid",
-		gridTemplateColumns: "repeat(2,minmax(0,1fr))",
-		gap: 9
-	}}>{row("occupation", "Должность", "text", "Business Analyst")}{row("employer", "Место работы", "text", "Компания")}</div>
-    <div style={{
-		display: "grid",
-		gridTemplateColumns: "1fr 110px",
-		gap: 9
-	}}>{row("homeAirport", "Домашний аэропорт", "text", "SVO")}{<div style={{ marginBottom: 11 }}><div style={{
-		fontSize: 12,
-		color: T.subd,
-		fontWeight: 700
-	}}>Валюта</div><select value={f.defaultCurrency || "EUR"} onChange={(e) => set("defaultCurrency", e.target.value)} style={st}>{[
-		"EUR",
-		"USD",
-		"RUB",
-		"GBP",
-		"AED",
-		"NOK",
-		"JPY",
-		"CNY",
-		"THB"
-	].map((c) => <option key={c}>{c}</option>)}</select></div>}</div>
-    <Btn onClick={() => onSave({
-		...f,
-		fullName: f.fullName || [f.given, f.surname].filter(Boolean).join(" ")
-	})}>Сохранить данные</Btn>
-  </FullScreenOverlay>;
-}
-function NotificationSettings({ prefs, onChange, onClose }) {
-	const np = {
-		deadlines: true,
-		group: true,
-		changes: true,
-		...prefs || {}
-	};
-	const toggle = (k) => onChange({
-		...np,
-		[k]: !np[k]
-	});
-	return <FullScreenOverlay onClose={onClose}><SheetHead title="Уведомления" onClose={onClose} />
-    <div style={{
-		fontSize: 12,
-		color: T.subd,
-		lineHeight: 1.45,
-		marginBottom: 13
-	}}>Оставили только работающие уведомления MVP. Ask Group приходит сразу, обычные изменения — тихим дайджестом.</div>
-    <div style={{
-		background: T.card,
-		border: `1px solid ${T.line}`,
-		borderRadius: 17,
-		overflow: "hidden"
-	}}>
-      <NotifyToggle label="Дедлайны по поездкам" sub="документы и важные сроки" icon="⏰" on={np.deadlines !== false} onToggle={() => toggle("deadlines")} /><div style={{
-		height: 1,
-		background: T.line
-	}} />
-      <NotifyToggle label="Ask Group" sub="когда группе нужно ваше решение" icon="👥" on={np.group !== false} onToggle={() => toggle("group")} /><div style={{
-		height: 1,
-		background: T.line
-	}} />
-      <NotifyToggle label="Изменения в поездках" sub="дайджест вместо сообщения на каждое изменение" icon="🧾" on={np.changes !== false} onToggle={() => toggle("changes")} />
-    </div>
-  </FullScreenOverlay>;
-}
-function Profile({ name, onTraveler, onEditName, onOpenDocs, setToast, notifyPrefs, onNotifyChange, profile, onProfileSave, trips = [] }) {
-	const [profileOpen, setProfileOpen] = useState(false), [notifyOpen, setNotifyOpen] = useState(false);
-	const np = {
-		deadlines: true,
-		group: true,
-		changes: true,
-		...notifyPrefs || {}
-	};
-	const mine = store.get("mydocs", []) || [];
-	const cit = store.get("cit", {}) || {}, vis = store.get("vis", {}) || {};
-	const actualProfile = {
-		...profile || {},
-		fullName: profile && profile.fullName || name
-	};
-	const keys = [
-		"surname",
-		"given",
-		"dob",
-		"nation",
-		"passport",
-		"pexp",
-		"homeCity",
-		"homeCountry",
-		"email",
-		"phone"
-	];
-	const filled = keys.filter((k) => String(actualProfile[k] || "").trim()).length, pct = Math.round(filled / keys.length * 100);
-	const countries = [...new Set((trips || []).map((t) => t.country).filter(Boolean))];
-	const enabled = [
-		"deadlines",
-		"group",
-		"changes"
-	].filter((k) => np[k] !== false).length;
-	const readyDocs = mine.filter((d) => d.status === "ready").length, draftDocs = mine.filter((d) => d.status !== "ready").length;
-	const initials = String(name || "TW").split(/\s+/).map((x) => x[0]).join("").slice(0, 2).toUpperCase();
-	const row = (title, sub, onClick, right) => <div onClick={onClick} className="press" style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 10,
-		padding: "13px 14px",
-		borderTop: `1px solid ${T.line}`,
-		cursor: "pointer"
-	}}><div style={{
-		flex: 1,
-		minWidth: 0
-	}}><div style={{
-		fontSize: 13.5,
-		fontWeight: 700,
-		color: T.text
-	}}>{title}</div>{sub && <div style={{
-		fontSize: 12,
-		color: T.subd,
-		marginTop: 3,
-		whiteSpace: "nowrap",
-		overflow: "hidden",
-		textOverflow: "ellipsis"
-	}}>{sub}</div>}</div>{right && <span style={{
-		fontSize: 12,
-		color: T.subd
-	}}>{right}</span>}<Icon d={I.chevR} size={15} color={T.subd} /></div>;
-	return <div style={{
-		animation: "fadeUp .18s ease-out",
-		paddingBottom: 18
-	}}>
-    <Header />
-    <ScreenHero title={name} eyebrow="Профиль путешественника" sub={`${countries.length} ${plural(countries.length, "страна", "страны", "стран")} · ${(trips || []).length} ${plural((trips || []).length, "поездка", "поездки", "поездок")}`} image={HOME_ASSETS.fullTrip} />
-    <div style={{ padding: "0 16px" }}>
-      <div onClick={() => setProfileOpen(true)} className="press" style={{
-		background: `linear-gradient(135deg,${T.card2},${T.card})`,
-		border: `1px solid ${T.line2}`,
-		borderRadius: 19,
-		padding: 15,
-		cursor: "pointer",
-		marginBottom: 11
-	}}>
-        <div style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 11
-	}}><div style={{
-		width: 48,
-		height: 48,
-		borderRadius: 16,
-		background: "linear-gradient(135deg,#d66cf1,#9364f5,#31c7f3)",
-		display: "grid",
-		placeItems: "center",
-		fontFamily: "Sora,sans-serif",
-		fontSize: 15,
-		fontWeight: 800,
-		color: "#fff"
-	}}>{initials}</div><div style={{ flex: 1 }}><div style={{
-		fontFamily: "Sora,sans-serif",
-		fontSize: 14.5,
-		fontWeight: 800,
-		color: T.text
-	}}>Данные путешественника</div><div style={{
-		fontSize: 12,
-		color: T.subd,
-		marginTop: 3
-	}}>{pct < 100 ? `Заполнено ${pct}% · данные только на устройстве` : "Профиль заполнен · данные только на устройстве"}</div></div><span style={{
-		color: pct === 100 ? T.green : T.cyan,
-		fontSize: 12,
-		fontWeight: 900
-	}}>{pct}%</span></div>
-        <div style={{
-		height: 5,
-		background: "rgba(255,255,255,.06)",
-		borderRadius: 99,
-		overflow: "hidden",
-		marginTop: 12
-	}}><div style={{
-		height: "100%",
-		width: pct + "%",
-		background: GRAD.cta,
-		borderRadius: 99
-	}} /></div>
-      </div>
-      <div style={{
-		background: T.card,
-		border: `1px solid ${T.line}`,
-		borderRadius: 17,
-		overflow: "hidden",
-		marginBottom: 11
-	}}>
-        {row("Гражданство и визы", `${Object.keys(cit).filter((k) => cit[k]).length || 0} гражданств · ${Object.keys(vis).filter((k) => vis[k]).length || 0} действующих виз`, onTraveler)}
-        {row("Мои документы", mine.length ? `${readyDocs} готово${draftDocs ? ` · ${draftDocs} черновик${draftDocs > 1 ? "а" : ""}` : ""}` : "Документы и анкеты появятся здесь после заполнения", () => onOpenDocs && onOpenDocs(), mine.length ? String(mine.length) : null)}
-        {row("Уведомления", `${enabled} категорий включено`, () => setNotifyOpen(true))}
-      </div>
-      <div style={{
-		fontFamily: "Sora,sans-serif",
-		fontSize: 12,
-		fontWeight: 800,
-		color: T.subd,
-		margin: "17px 4px 8px"
-	}}>О приложении</div>
-      <div style={{
-		background: T.card,
-		border: `1px solid ${T.line}`,
-		borderRadius: 17,
-		overflow: "hidden"
-	}}>
-        {row("Поддержка", "Помощь по TripWise", () => setToast("Откройте поддержку по ссылке из раздела «О приложении» после её добавления"))}
-        {row("Конфиденциальность", "Как хранятся данные", () => setToast("Политика конфиденциальности будет открываться здесь"))}
-        <div style={{
-		display: "flex",
-		alignItems: "center",
-		padding: "13px 14px",
-		borderTop: `1px solid ${T.line}`
-	}}><span style={{
-		fontSize: 13.5,
-		color: T.text,
-		flex: 1
-	}}>Версия</span><span style={{
-		fontSize: 12,
-		color: T.subd
-	}}>{APP_VERSION}</span></div>
-      </div>
-    </div>
-    {profileOpen && <ProfileDataEditor profile={actualProfile} onClose={() => setProfileOpen(false)} onSave={(v) => {
-		onProfileSave && onProfileSave(v);
-		setProfileOpen(false);
-		setToast("Данные сохранены");
-	}} />}
-    {notifyOpen && <NotificationSettings prefs={np} onChange={onNotifyChange} onClose={() => setNotifyOpen(false)} />} 
-  </div>;
+function Profile({ name, onTraveler, onEditName, onOpenDocs, setToast, notifyPrefs={}, onNotifyChange, profile={}, onProfileSave, trips=[], saved=[], onOpenSaved }) {
+ const [section,show]=useState(""),[photoFailed,hidePhoto]=useState(false);
+ const user=typeof window!=="undefined"&&window.Telegram?.WebApp?.initDataUnsafe?.user;
+ const photo=user?.photo_url;
+ const mine=store.get("mydocs",[])||[];
+ const pending=mine.filter(d=>d.status!=="ready").sort((a,b)=>b.updatedAt-a.updatedAt), drafts=pending.length;
+ const cit=store.get("cit",{}),vis=store.get("vis",{});
+ const review=!store.get("visasReviewed",false)&&legacySelections(cit,vis);
+ const enabled=["deadlines","changes","group"].filter(k=>notifyPrefs[k]!==false).length;
+ const airport=defaultAirport(profile,AIRPORTS);
+ const pass=passportStatus(profile.pexp||profile.passportExpiry,localDay(),trips);
+ const initials=name.trim().split(/\s+/).slice(0,2).map(x=>x[0]).join("").toUpperCase();
+ const flights=saved.filter(x=>x?.route);
+ const row=(title,text,art,click,warning=false)=><button type="button" className="account-row" onClick={click}>
+   <img src={art} alt=""/><span>{title}<small className={warning?"attention":""}>{text}</small></span><Icon d={I.chevR} size={17} color="#a5d3ef"/>
+ </button>;
+ return <main className="account">
+  <header>
+   <div className="account-avatar">{!photoFailed&&/^https:\/\//i.test(photo||"")?<img alt="" src={photo} referrerPolicy="no-referrer" onError={()=>hidePhoto(true)}/>:initials}</div>
+   <div><h1>{name}</h1><button type="button" className="account-link" onClick={onEditName}>Изменить имя</button></div>
+  </header>
+  <button type="button" className="account-defaults" onClick={()=>show("defaults")}>
+   <span>Настройки поездок<small>Город вылета · валюта бюджета</small><b>{airport?.city||profile.homeCity||"Выбрать город"} · {profile.defaultCurrency||"EUR"}</b></span>
+   <img alt="" src={atlasArt("plane")}/><Icon d={I.chevR} color="#beeaff" size={17}/>
+  </button>
+  <h2>Документы и данные</h2>
+  <section>
+   {row("Загранпаспорт",pass.text,atlasArt("tab-3"),()=>show("passport"),pass.warning)}
+   {row("Гражданства и визы",review?"Проверьте сохранённый список":picked(cit).length||picked(vis).length?"Гражданства · "+picked(cit).length+"   Визы · "+picked(vis).length:"Указать гражданства и визы",atlasArt("wallet"),onTraveler,review)}
+   {row("Контакты и работа",[profile.email,profile.phone,profile.homeAddr,profile.occupation,profile.employer].filter(Boolean).length+" из 5 полей для анкет",journeyArt("friends"),()=>show("contacts"))}
+   {row("Мои анкеты",drafts?drafts+" "+plural(drafts,"черновик","черновика","черновиков")+" · продолжить":mine.length?"Подготовлено · "+mine.length:"Подбор документов и шаблоны",journeyArt("prep"),()=>onOpenDocs(pending[0]?.id))}
+  </section>
+  <h2>В приложении</h2>
+  <section>
+   {flights.length>0&&row("Сохранённые билеты","Маршрутов · "+flights.length,journeyArt("tickets"),()=>show("saved"))}
+   {row("Уведомления",enabled?"Включено "+enabled+" из 3":"Отключены",journeyArt("bell"),()=>show("notifications"))}
+   {row("Данные и хранение","Что остаётся на устройстве",journeyArt("bag"),()=>show("privacy"))}
+  </section>
+  <footer>TripWiseAI · {APP_VERSION}</footer>
+  {section&&<ProfilePanel {...{section,profile,notifyPrefs,onNotifyChange,onProfileSave,setToast,onOpenSaved,saved:flights}} onClose={()=>show("")}/>}
+ </main>;
 }
 function NameEdit({ name, onSave, onClose }) {
 	const [v, setV] = useState(name);
-	return <Overlay onClose={onClose}><SheetHead title="Изменить имя" onClose={onClose} />
-    <input autoFocus value={v} onChange={(e) => setV(e.target.value)} style={{
+	return <Overlay journey onClose={onClose}><SheetHead title="Изменить имя" onClose={onClose} />
+    <input autoFocus aria-label="Имя" maxLength={45} value={v} onChange={(e) => setV(e.target.value)} style={{
 		width: "100%",
 		background: T.card,
 		border: `1px solid ${T.line2}`,
@@ -4001,223 +3738,32 @@ function NameEdit({ name, onSave, onClose }) {
     <Btn onClick={() => onSave(v.trim() || name)}>Сохранить</Btn>
   </Overlay>;
 }
-function TravelerRow({ flag, name, on, onToggle, sub, addMode }) {
-	return <div onClick={onToggle} className="press" style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 12,
-		padding: "12px 4px",
-		borderBottom: `1px solid ${T.line}`,
-		cursor: "pointer"
-	}}>
-    <span style={{ fontSize: 20 }}>{flag}</span>
-    <div style={{ flex: 1 }}><span style={{
-		fontSize: 14,
-		color: T.text
-	}}>{name}</span>{sub && <span style={{
-		fontSize: 12,
-		color: T.subd,
-		marginLeft: 6
-	}}>{sub}</span>}</div>
-    {addMode ? <div style={{
-		width: 24,
-		height: 24,
-		borderRadius: 999,
-		background: on ? T.violet : T.violet + "22",
-		color: on ? "#fff" : T.violet,
-		display: "grid",
-		placeItems: "center",
-		fontSize: 16
-	}}>{on ? "✓" : "+"}</div> : <div style={{
-		width: 22,
-		height: 22,
-		borderRadius: 999,
-		border: `2px solid ${on ? T.violet : T.subd}`,
-		background: on ? T.violet : "transparent",
-		display: "grid",
-		placeItems: "center",
-		color: "#fff",
-		fontSize: 12
-	}}>{on ? "✓" : ""}</div>}
-  </div>;
-}
-function FilterBox({ ph, v, set }) {
-	return <div style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 8,
-		background: T.card,
-		border: `1px solid ${T.line}`,
-		borderRadius: 12,
-		padding: "11px 14px",
-		marginBottom: 8
-	}}><Icon d={I.search} size={16} color={T.subd} /><input value={v} onChange={(e) => set(e.target.value)} placeholder={ph} style={{
-		flex: 1,
-		background: "none",
-		border: "none",
-		outline: "none",
-		color: T.text,
-		fontSize: 13.5,
-		fontFamily: "Manrope,sans-serif"
-	}} /></div>;
-}
-function Traveler({ onBack, safeTop, bottomStr = "0px" }) {
-	const [tab, setTab] = useState("cit");
-	const [q, setQ] = useState("");
-	const allCit = [
-		["🇷🇺", "Россия"],
-		["🇰🇿", "Казахстан"],
-		["🇦🇺", "Австралия"],
-		["🇦🇹", "Австрия"],
-		["🇦🇿", "Азербайджан"],
-		["🇦🇱", "Албания"],
-		["🇦🇷", "Аргентина"],
-		["🇦🇲", "Армения"],
-		["🇧🇾", "Беларусь"],
-		["🇩🇪", "Германия"],
-		["🇬🇪", "Грузия"]
-	];
-	const [cit, setCit] = useState(() => store.get("cit", {
-		"Россия": true,
-		"Казахстан": true
-	}));
-	useEffect(() => {
-		store.set("cit", cit);
-	}, [cit]);
-	const allVisas = [
-		[
-			"🇪🇺",
-			"Шенгенская зона",
-			"26 стран"
-		],
-		["🇺🇸", "США"],
-		["🇨🇦", "Канада"],
-		["🇬🇧", "Великобритания"],
-		["🇯🇵", "Япония"],
-		["🇨🇳", "Китай"],
-		["🇦🇺", "Австралия"],
-		["🇳🇿", "Новая Зеландия"],
-		["🇰🇷", "Южная Корея"],
-		["🇹🇭", "Таиланд"],
-		["🇹🇷", "Турция"],
-		["🇦🇪", "ОАЭ"]
-	];
-	const [vis, setVis] = useState(() => store.get("vis", {
-		"Шенгенская зона": true,
-		"США": true,
-		"Канада": true
-	}));
-	useEffect(() => {
-		store.set("vis", vis);
-	}, [vis]);
-	const f = (arr) => arr.filter((x) => x[1].toLowerCase().includes(q.toLowerCase()));
-	return <div style={{
-		position: "fixed",
-		inset: 0,
-		zIndex: 50,
-		background: T.bg2,
-		display: "flex",
-		flexDirection: "column",
-		maxWidth: 420,
-		margin: "0 auto",
-		paddingTop: safeTop || 0,
-		animation: "slideIn .18s ease-out"
-	}}>
-    <Header onBack={onBack} title="Путешественник" />
-    <div style={{
-		margin: "4px 20px 0",
-		background: T.card,
-		borderRadius: 12,
-		padding: 4,
-		display: "flex"
-	}}>
-      {[["cit", "Гражданство"], ["vis", "Визы"]].map(([k, t]) => <button key={k} onClick={() => {
-		setTab(k);
-		setQ("");
-	}} style={{
-		flex: 1,
-		border: "none",
-		cursor: "pointer",
-		borderRadius: 9,
-		padding: 10,
-		fontWeight: 700,
-		fontSize: 13.5,
-		background: tab === k ? GRAD.violet : "transparent",
-		color: tab === k ? "#fff" : T.sub
-	}}>{t}</button>)}
-    </div>
-    <div style={{
-		flex: 1,
-		overflowY: "auto",
-		padding: "18px 20px 90px"
-	}}>
-      {tab === "cit" ? <>
-        <div style={{
-		fontSize: 13,
-		fontWeight: 700,
-		color: T.text
-	}}>Ваше гражданство</div>
-        <div style={{
-		fontSize: 12,
-		color: T.subd,
-		marginBottom: 12
-	}}>Нажмите на страну, чтобы добавить или убрать</div>
-        <FilterBox ph="Поиск страны" v={q} set={setQ} />
-        {f(allCit).map(([fl, n]) => <TravelerRow key={n} flag={fl} name={n} on={!!cit[n]} addMode onToggle={() => setCit({
-		...cit,
-		[n]: !cit[n]
-	})} />)}
-      </> : <>
-        <div style={{
-		fontSize: 13,
-		fontWeight: 700,
-		color: T.text
-	}}>Ваши визы</div>
-        <div style={{
-		fontSize: 12,
-		color: T.subd,
-		marginBottom: 12
-	}}>Выберите страны, для которых у вас есть действующие визы</div>
-        <FilterBox ph="Поиск страны" v={q} set={setQ} />
-        {f(allVisas).map(([fl, n, sub]) => <TravelerRow key={n} flag={fl} name={n} sub={sub} on={!!vis[n]} onToggle={() => setVis({
-		...vis,
-		[n]: !vis[n]
-	})} />)}
-        <div style={{
-		marginTop: 14,
-		background: T.card,
-		border: `1px solid ${T.line}`,
-		borderRadius: 12,
-		padding: 12,
-		fontSize: 12,
-		color: T.subd
-	}}>ⓘ <b style={{ color: T.sub }}>Важно знать.</b> Гражданство и визы хранятся локально на этом устройстве и не передаются третьим лицам или внешним сервисам.</div>
-      </>}
-    </div>
-    <div style={{
-		padding: "12px 20px",
-		paddingBottom: `max(${bottomStr}, 16px)`,
-		borderTop: `1px solid ${T.line}`
-	}}><Btn onClick={onBack}>Сохранить</Btn></div>
-  </div>;
-}
-function Section({ title, action, onAction, children }) {
-	return <div style={{ padding: "22px 20px 0" }}><div style={{
-		display: "flex",
-		justifyContent: "space-between",
-		alignItems: "center",
-		marginBottom: 12
-	}}><span style={{
-		fontFamily: "Sora,sans-serif",
-		fontWeight: 700,
-		color: T.text,
-		fontSize: 16
-	}}>{title}</span>{action && <span onClick={onAction} className="press" style={{
-		color: T.violet,
-		fontSize: 12.5,
-		fontWeight: 700,
-		cursor: "pointer"
-	}}>{action}</span>}</div>{children}</div>;
+function Traveler({onBack}){
+ const [cit,setCit]=useState(()=>store.get("cit",{})||{}),[vis,setVis]=useState(()=>store.get("vis",{})||{});
+ const [review]=useState(()=>!store.get("visasReviewed",false)&&legacySelections(cit,vis));
+ const [visa,toggle]=useState(false),[q,search]=useState(""),[error,fail]=useState("");
+ const selected=visa?vis:cit, change=visa?setVis:setCit;
+ const regions=typeof Intl.DisplayNames==="function"?new Intl.DisplayNames(["ru"],{type:"region"}):null;
+ const countries=regions?"AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW".split(" ").map(code=>({US:"США",AE:"ОАЭ",GB:"Великобритания"}[code]||regions.of(code))):AIRPORTS.map(a=>a.country);
+ const list=[...new Set([...picked(selected),...(visa?["Шенгенская зона"]:[]),"Россия","Казахстан","Молдова",...countries.filter(Boolean).sort((a,b)=>a.localeCompare(b,"ru"))])];
+ function save(){
+  if(!store.set("cit",cit)||!store.set("vis",vis)||!store.set("visasReviewed",true))return fail("Не все изменения сохранены. Проверьте доступ к хранилищу.");
+  onBack();
+ }
+ return <Overlay journey onClose={onBack}>
+  <SheetHead title="Гражданства и визы" onClose={onBack}/>
+  <div className="account-edit">
+   {review&&<p role="alert">Проверьте оба списка. В старой версии часть стран была выбрана автоматически.</p>}
+   <div className="account-tabs">{["Гражданства","Визы"].map((x,i)=><button type="button" key={x} aria-pressed={visa===!!i} onClick={()=>{toggle(!!i);search("")}}>{x} · {picked(i?vis:cit).length}</button>)}</div>
+   <input type="search" placeholder="Поиск по стране" aria-label="Поиск по стране" value={q} onChange={e=>search(e.target.value)}/>
+   <div className="account-list" key={String(visa)+q}>
+    {list.filter(x=>x.toLowerCase().includes(q.trim().toLowerCase())).map(x=><button key={x} type="button" aria-pressed={!!selected[x]} onClick={()=>change(p=>({...p,[x]:!p[x]}))}>{x}<span>{selected[x]?"✓":"＋"}</span></button>)}
+    {q&&!list.some(x=>x.toLowerCase().includes(q.trim().toLowerCase()))&&<p>Страна не найдена</p>}
+   </div>
+   {error&&<p role="alert">{error}</p>}
+   <button className="jr-primary" onClick={save}>Сохранить</button>
+  </div>
+ </Overlay>
 }
 const DOC_PASS = {
 	id: "pass6",
@@ -12163,7 +11709,7 @@ function NewTripSheet({ onClose, onCreate, profile = {} }) {
 		if (!ok) {
 			return;
 		}
-		const homeCountry = String(profile.homeCountry || ""), homeAirport = String(profile.homeAirport || "");
+		const homeCountry = String(defaultAirport(profile,AIRPORTS)?.country || profile.homeCountry || ""), homeAirport = String(profile.homeAirport || "");
 		onCreate({
 			id: "t" + Date.now(),
       title:customTitle.trim()||dest.city,
@@ -12756,7 +12302,7 @@ function RoutesScreen({ trips, publicTrips, publicLoading, reloadPublic, publicM
   return <div style={{paddingBottom:20}}><div className="jr jr-list">
     <header className="jr-hero"><div><h1>Мои<br/><span>путешествия</span></h1>
     <p>{groups.length?stats.slice(0,2).join(" · "):"Соберите маршрут и пригласите друзей"}</p></div>
-    <img src={journeyArt("bag")} alt=""/></header>
+    <img src={journeyArt("bag")} fetchPriority="high" alt=""/></header>
     <button className="jr-main" onClick={onNewTrip}>＋ Создать путешествие</button>
 
       {!list.length&&<p className="jr-empty">Начните с направления. Даты и участников можно добавить позже.</p>}
@@ -13431,6 +12977,12 @@ function Docs({ trips=[], onOpenTrip, onCreateTrip, onAddDocToTrip, preOpenDoc, 
  };
  useEffect(()=>{
   if(!preOpenDoc)return;
+  if(preOpenDoc.resumeId){
+   const record=mine.find(d=>d.id===preOpenDoc.resumeId);
+   if(record)resume(record);
+   onPreDone?.();
+   return;
+  }
   const item=(initialTrip&&tripDocs(initialTrip).find(d=>d.id===preOpenDoc))||byId(preOpenDoc);
   if(item)openItem({...item,_fromTrip:true},initialTrip);
   onPreDone?.();
@@ -14447,16 +13999,15 @@ function App() {
 		changes: true,
 		...store.get("notifyPrefs", {})
 	}));
-	const changeNotifyPrefs = (next) => {
-		const clean = {
-			deadlines: next.deadlines !== false,
-			group: next.group !== false,
-			changes: next.changes !== false
-		};
-		setNotifyPrefs(clean);
-		store.set("notifyPrefs", clean);
-		syncNotifyPrefs(clean);
-	};
+	const changeNotifyPrefs = async next=>{
+    if(!tgInitData())return {ok:false,error:"Откройте приложение в Telegram для настройки уведомлений."};
+    const clean={...next};
+    const result=await sharedApi("notify-prefs",{prefs:clean},12000);
+    if(!result?.ok)return {ok:false,error:"Бот не подтвердил изменения. Попробуйте ещё раз."};
+    setNotifyPrefs(clean);
+    if(!store.set("notifyPrefs",clean))return {ok:false,error:"Настройки бота изменены, но на устройстве их сохранить не удалось."};
+    return {ok:true};
+  };
 	useEffect(() => {
 		if (cacheAuthorized.current) store.set("trips", trips);
 		tripsRef.current = trips;
@@ -14564,18 +14115,15 @@ function App() {
 	const [flow, setFlow] = useState(null);
 	const [invitePreview, setInvitePreview] = useState(null), [inviteJoined, setInviteJoined] = useState(null);
 	const [editName, setEditName] = useState(false);
-	const [name, setName] = useState(() => store.get("name", "TripWise tester"));
+	const [name, setName] = useState(() => (store.get("name","")||"").replace(/^TripWise tester$/,"")||"Путешественник");
 	useEffect(() => {
 		store.set("name", name);
 	}, [name]);
-	const [profile, setProfile] = useState(() => store.get("profile", {}));
-	useEffect(() => {
-		store.set("profile", profile || {});
-	}, [profile]);
+	const [profile, setProfile] = useState(() => store.get("profile", {})||{});
 	const saveProfile = async (v) => {
 		const next = { ...v || {} };
-		setProfile(next);
 		const saved = store.set("profile", next);
+		if(saved)setProfile(next);
 		return {
 			ok: saved,
 			local: true,
@@ -14651,19 +14199,19 @@ function App() {
 			goFullscreen();
 			noSwipe();
 			try {
-				tg.setBackgroundColor && tg.setBackgroundColor("#0a0a18");
+				tg.setBackgroundColor && tg.setBackgroundColor("#001831");
 			} catch (e) {}
 			trackGoal("app_open");
 			trackAppOpenBackend();
 			trackPage("/home", "Главная");
 			try {
-				tg.setHeaderColor && tg.setHeaderColor("#0a0a18");
+				tg.setHeaderColor && tg.setHeaderColor("#001831");
 			} catch (e) {}
 			try {
-				tg.setBottomBarColor && tg.setBottomBarColor("#0a0a18");
+				tg.setBottomBarColor && tg.setBottomBarColor("#001831");
 			} catch (e) {}
 			const u = tg.initDataUnsafe && tg.initDataUnsafe.user;
-			if (u && u.first_name) setName([u.first_name, u.last_name].filter(Boolean).join(" "));
+			if (u && u.first_name && !store.get("customName",false)) setName([u.first_name, u.last_name].filter(Boolean).join(" "));
 			recalc();
 			[
 				"viewportChanged",
@@ -14701,14 +14249,13 @@ function App() {
 		adults: 1,
 		children: []
 	});
-	useEffect(() => {
-		if (form.origin) return;
-		const a = AIRPORTS.find((x) => x.code === profile.homeAirport) || AIRPORTS.find((x) => profile.homeCity && x.city.toLowerCase() === String(profile.homeCity).toLowerCase());
-		if (a) setForm((f) => f.origin ? f : {
-			...f,
-			origin: a
-		});
-	}, [profile.homeAirport, profile.homeCity]);
+	const prevDefault=useRef(null);
+  useEffect(()=>{
+    const previous=prevDefault.current;
+    const next=defaultAirport(profile,AIRPORTS);
+    prevDefault.current=next;
+    setForm(f=>changeDefault(f,previous,next));
+  }, [profile.homeAirport, profile.homeCity]);
 	const [query, setQuery] = useState({
 		origin: "",
 		destName: "",
@@ -15737,23 +15284,13 @@ function App() {
 		setToast("Поездка создана");
 		openTripScreen(t.id,"docs");
 	}} setToast={setToast} />;
-	else if (tab === "profile") main = <Profile name={name} onTraveler={() => setTraveler(true)} onEditName={() => setEditName(true)} onOpenDocs={() => {
+	else if (tab === "profile") main = <Profile saved={saved} onOpenSaved={openSaved} name={name} onTraveler={() => setTraveler(true)} onEditName={() => setEditName(true)} onOpenDocs={id => {
+    setDocsPre(id?{resumeId:id}:null);
 		setFlow(null);
 		setTab("docs");
 		setStack([]);
 	}} setToast={setToast} notifyPrefs={notifyPrefs} onNotifyChange={changeNotifyPrefs} profile={profile} onProfileSave={saveProfile} trips={trips} />;
-	if (!sessionReady) return <div style={{
-		background: T.bg,
-		minHeight: "100vh",
-		color: T.text,
-		display: "grid",
-		placeContent: "center",
-		padding: 30,
-		textAlign: "center"
-	}}><h2>TripWise</h2><p>{sessionError ? "Не удалось подтвердить сессию. Проверьте связь и откройте приложение заново через Telegram." : "Загружаем ваши поездки…"}</p>{sessionError && <button onClick={() => window.location.reload()} style={{
-		padding: 13,
-		borderRadius: 12
-	}}>Повторить</button>}</div>;
+	if (!sessionReady) return sessionError ? <div className="tw-boot" role="alert"><img width="108" height="94" src={atlasArt("plane")} alt=""/><strong>TripWise<em>AI</em></strong><small>Не удалось подтвердить сессию. Проверьте связь и откройте приложение через Telegram.</small><button onClick={()=>window.location.reload()}>Повторить</button></div> : null;
 	return <div style={{
 		minHeight: "100vh",
 		background: T.bg,
@@ -15794,7 +15331,7 @@ input:not([type=checkbox]):not([type=radio]),textarea,select{min-width:0;max-wid
 		minWidth: 0,
 		paddingTop: safeTop,
     "--journey-safe":typeof safeTop==="number"?safeTop+"px":safeTop,
-		background: (tab==="home" || tab==="routes" || tab==="docs" || tab==="hotels") ? "linear-gradient(#001831,#00182f 60%,#00152b)" : `radial-gradient(105% 54% at 78% 0%, #0d1830 0%, ${HOME_T.bg} 48%, ${HOME_T.bgDeep} 100%)`,
+		background: (tab==="home" || tab==="routes" || tab==="docs" || tab==="hotels" || tab==="profile") ? "linear-gradient(#001831,#00182f 60%,#00152b)" : `radial-gradient(105% 54% at 78% 0%, #0d1830 0%, ${HOME_T.bg} 48%, ${HOME_T.bgDeep} 100%)`,
 		color: tab === "home" ? HOME_T.text : T.text,
 		fontFamily: "Manrope,sans-serif",
 		display: "flex",
@@ -15808,7 +15345,7 @@ input:not([type=checkbox]):not([type=radio]),textarea,select{min-width:0;max-wid
 		top: inset.logoTop != null ? inset.logoTop + "px" : "calc(env(safe-area-inset-top, 0px) + 14px)",
 		zIndex: 30,
 		pointerEvents: "none"
-	}}><Logo home={tab === "home" || tab === "routes" || tab === "docs" || tab === "hotels"} /></div>
+	}}><Logo home={tab === "home" || tab === "routes" || tab === "docs" || tab === "hotels" || tab === "profile"} /></div>
       <div key={top==="detail"?"flight-details":top==="results"?"results"+searchSequence.current:"main"} style={{
 		flex: 1,
 		overflowY: "auto",
@@ -15944,6 +15481,7 @@ input:not([type=checkbox]):not([type=radio]),textarea,select{min-width:0;max-wid
     </Overlay>}
 
       {editName && <NameEdit name={name} onClose={() => setEditName(false)} onSave={(n) => {
+		if(!store.set("name",n)||!store.set("customName",true))return setToast("Не удалось сохранить имя");
 		setName(n);
 		setEditName(false);
 		setToast("Имя сохранено");
