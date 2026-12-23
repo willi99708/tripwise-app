@@ -15,7 +15,7 @@ export const cities={
  ICN:['Сеул','Южная Корея','Дворец Кёнбоккун · Инсадон']
 };
 const corridors={
- HKT:'CAN PVG PEK BKK CTU ALA TAS DXB KUL HKG',BKK:'CAN TAS DXB PEK PVG CTU IST DOH',
+ HKT:'CAN PEK PVG BKK CTU ALA TAS DXB KUL HKG',BKK:'CAN TAS DXB PEK PVG CTU IST DOH',
  DPS:'CAN SIN PVG DXB BKK KUL',CXR:'CAN CTU PEK BKK',HAN:'CAN PEK CTU PVG',SGN:'CAN PEK PVG BKK',
  TYO:'PEK PVG ICN CAN CTU',OSA:'PEK PVG CAN ICN',SEL:'PEK PVG CAN CTU',
  MLE:'DXB AUH DOH MCT DEL',CMB:'SHJ DXB AUH DOH DEL',KUL:'CAN DXB DOH PEK',MNL:'CAN PVG PEK DXB',DXB:'GYD TAS ALA BAH IST'
@@ -24,13 +24,40 @@ export const cityCode=c=>({PEK:'BJS',PKX:'BJS',PVG:'SHA',TFU:'CTU',KIX:'OSA',NRT
 export function pilot(form){
  const dest=cityCode(form.dest?.code);
  if(cityCode(form.origin?.code)!=='MOW'||!corridors[dest]||form.noSplit)return [];
- const via=form.via?.code;
+ const via=form.via?.code,back=form.round&&!form.sameHub?form.returnVia?.code:null;
+ const fixed=[...new Set([via,back])].filter(h=>cities[h]&&cityCode(h)!==dest);
+ if(fixed.length&&((via&&back)||form.sameHub&&via||!form.round&&via))return fixed;
  const hubs=corridors[dest].split(' ');
- return [...new Set([via,...hubs])].filter(h=>cities[h]&&cityCode(h)!==dest);
+ return [...new Set([...fixed,...hubs])].filter(h=>cities[h]&&cityCode(h)!==dest);
 }
 const minutes=(a,b)=>(Date.parse(b)-Date.parse(a))/60000;
 const nights=(a,b)=>Math.round(minutes(a.slice(0,10),b.slice(0,10))/1440);
-const validLeg=s=>s&&s.transfers===0&&!s.timingUnverified&&minutes(s.departISO,s.arriveISO)>0;
+const timed=x=>typeof x==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d.*(?:Z|[+-]\d\d:?\d\d)$/.test(x);
+const validLeg=s=>s&&!s.approx&&!s.approxDate&&s.transfers===0&&s.transferCountKnown!==false&&!s.timingUnverified&&
+ timed(s.departISO)&&timed(s.arriveISO)&&minutes(s.departISO,s.arriveISO)>0&&minutes(s.departISO,s.arriveISO)<=1440;
+const day=d=>!d?null:typeof d==='string'?d.slice(0,10):[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+function directFare(form,r){
+ const legs=r.segments,round=!!form.round;
+ if(!Number.isFinite(r.total)||r.total<=0||r.priced===false||r.stopover||r._q==='partial'||!(r.durationMin>0)||
+    legs?.length!==(round?2:1)||!legs.every(validLeg))return false;
+ const matches=(s,a,b,d)=>cityCode(s.fromCode)===cityCode(a.code)&&cityCode(s.toCode)===cityCode(b.code)&&(!d||day(s.departISO)===day(d));
+ return matches(legs[0],form.origin,form.dest,form.dep)&&(!round||matches(legs[1],form.dest,form.origin,form.ret)&&
+  minutes(legs[0].arriveISO,legs[1].departISO)>=360&&nights(legs[0].arriveISO,legs[1].departISO)>=(form.minimum||0));
+}
+function cleanFeed(feed){
+ const result={hub:feed.hub};
+ for(const k of ['first','second','third','fourth','outer','inner']){
+  const count=k==='outer'||k==='inner'?2:1;
+  const bySchedule=new Map();
+  for(const u of Array.isArray(feed[k])?feed[k]:[]){
+   if(!Number.isFinite(u?.total)||u.total<=0||!u.url||u.legs?.length!==count||!u.legs.every(validLeg))continue;
+   const key=JSON.stringify(u.legs.map(s=>[s.fromCode,s.toCode,s.departISO,s.arriveISO,s.airportFromKnown,s.airportToKnown]));
+   if(!bySchedule.has(key)||bySchedule.get(key).total>u.total)bySchedule.set(key,u);
+  }
+  result[k]=[...bySchedule.values()];
+ }
+ return result;
+}
 // Only count usable local time between 08:00 and 21:00, after airport buffers.
 function windowAtHub(arrival,wait){
  const start=Number(arrival.slice(11,13))*60+Number(arrival.slice(14,16));
@@ -43,29 +70,36 @@ function windowAtHub(arrival,wait){
  return {daylight,night};
 }
 function join(left,right,hub,stay){
- if(!validLeg(left)||!validLeg(right)||cityCode(left.toCode)!==cityCode(hub)||cityCode(right.fromCode)!==cityCode(hub))return;
+ if(cityCode(left.toCode)!==cityCode(hub)||cityCode(right.fromCode)!==cityCode(hub))return;
  const unknown=!left.airportToKnown||!right.airportFromKnown;
  const change=!unknown&&left.toCode!==right.fromCode;
  const wait=minutes(left.arriveISO,right.departISO);
  const [lo,hi]=({short:[360,720],day:[720,1440],long:[1440,4320]})[stay]||[360,4320];
- if(wait<Math.max(lo,change||unknown?720:360)||wait>hi)return;
+ if(!Number.isFinite(wait)||wait<Math.max(lo,change||unknown?720:360)||wait>hi)return;
  return {...windowAtHub(left.arriveISO,wait),hubCode:hub,city:cities[hub][0],country:cities[hub][1],kind:'stop',waitMin:Math.floor(wait),
   nights:nights(left.arriveISO,right.departISO),from:left.arriveISO.slice(0,10),to:right.departISO.slice(0,10),unknown,change};
 }
-function singles(feed,rev,stay){
+function singles(feed,rev,connect){
  const rows=[];
  for(const a of rev?feed.third:feed.first)for(const b of rev?feed.fourth:feed.second){
-  const stop=join(a.legs[0],b.legs[0],feed.hub,stay);
+  const stop=connect(a.legs[0],b.legs[0]);
   if(stop)rows.push({stop,units:[a,b],total:a.total+b.total});
  }
- return rows.sort((a,b)=>a.total-b.total).slice(0,16);
+ // Keep useful city visits even when the cheapest connections all have little daylight.
+ const price=(a,b)=>a.total-b.total||a.stop.waitMin-b.stop.waitMin;
+ rows.sort(price);
+ return [...new Set([...rows.slice(0,10),...rows.filter(x=>x.stop.daylight>=180).slice(0,5),
+  ...rows.sort((a,b)=>a.stop.waitMin-b.stop.waitMin||price(a,b)).slice(0,4),
+  ...rows.sort((a,b)=>b.stop.daylight-a.stop.daylight||price(a,b)).slice(0,3)])];
 }
 function direct(routes,rev){
  const result=new Map();
  for(const r of routes){
   if(r.agent||r.selfTransfer||!r.priced)continue;
   const s=r.segments?.[rev?1:0];
-  if(validLeg(s)&&s.priceLive>0&&s.deepLink)result.set(s.departISO,{units:[{total:s.priceLive,legs:[s],url:s.deepLink}]});
+  if(!validLeg(s)||!Number.isFinite(s.priceLive)||s.priceLive<=0||!s.deepLink)continue;
+  const key=[s.departISO,s.fromCode,s.toCode,s.arriveISO].join('/');
+  if(!result.has(key)||result.get(key).units[0].total>s.priceLive)result.set(key,{units:[{total:s.priceLive,legs:[s],url:s.deepLink}]});
  }
  return [...result.values()];
 }
@@ -75,15 +109,17 @@ function shortId(value){
  return 'tw'+(h>>>0).toString(36);
 }
 export function assemble(form,base,feeds,independent=[]){
- const result=new Map(),dec=form.via?.code,round=form.round;
+ if(form.noSplit)return [];
+ const result=new Map(),dec=form.via?.code,round=form.round,ret=round&&!form.sameHub&&form.returnVia?.code;
+ const df=day(form.dep),dt=day(form.ret);
  const choices=[...base,...independent.map(s=>({priced:true,segments:s.direction==='return'?[null,s]:[s]}))];
  const outs=direct(choices,false),backs=round?direct(choices,true):[];
- const compare=base.filter(x=>x.priced&&!x.selfTransfer&&!x.stopover&&x.total>0).map(x=>x.total);
+ const compare=base.filter(x=>directFare(form,x)).map(x=>x.total);
  const ref=compare.length?Math.min(...compare):0;
  function add(units,indices,split,out,back,strategy){
-  if(!out&&!back||dec&&out?.hubCode!==dec||form.sameHub&&out&&back&&out.hubCode!==back.hubCode)return;
+  if(!out&&!back||dec&&out?.hubCode!==dec||ret&&back?.hubCode!==ret||round&&form.sameHub&&out?.hubCode!==back?.hubCode)return;
   const legs=indices.map(([u,l])=>units[u].legs[l]);
-  if(legs.some(s=>!validLeg(s)))return;
+  if(df&&day(legs[0].departISO)!==df||round&&dt&&day(legs[split].departISO)!==dt)return;
   if(cityCode(legs[0].fromCode)!==cityCode(form.origin.code)||cityCode(legs[split-1].toCode)!==cityCode(form.dest.code))return;
   if(round&&(cityCode(legs[split].fromCode)!==cityCode(form.dest.code)||cityCode(legs.at(-1).toCode)!==cityCode(form.origin.code)))return;
   const dest=legs[split-1],leave=legs[split],rest=round?nights(dest.arriveISO,leave.departISO):null;
@@ -113,14 +149,27 @@ export function assemble(form,base,feeds,independent=[]){
   const low=result.get(bucket+":price");
   if(!low||total<low.total||total===low.total&&rank<low.rank)result.set(bucket+":price",item);
  }
- for(const feed of feeds){
-  const h=feed.hub;
-  outs.push(...singles(feed,false,form.stay));
+ for(const raw of feeds){
+  if(!cities[raw?.hub])continue;
+  const feed=cleanFeed(raw),h=feed.hub;
+  const cache=new Map();
+  function connect(a,b){
+   if(!cache.has(a))cache.set(a,new Map());
+   const row=cache.get(a);
+   if(!row.has(b)){
+    const s=join(a,b,h,form.stay);
+    const bad=!s||form.noChange&&(s.unknown||s.change)||s.change&&s.waitMin<1080||s.night>=240&&s.daylight<180;
+    row.set(b,bad?null:s);
+   }
+   return row.get(b);
+  }
+  if(!dec||dec===h)outs.push(...singles(feed,false,connect));
   if(!round)continue;
-  backs.push(...singles(feed,true,form.stay));
+  if(!ret||ret===h)backs.push(...singles(feed,true,connect));
+  if(dec&&dec!==h||ret&&ret!==h)continue;
   // Group by purchase, then materialize the physical order A B B A.
   const nests=(outer,inner,units,idx,strategy)=>{
-   const out=join(outer[0],inner[0],h,form.stay),back=join(inner[1],outer[1],h,form.stay);
+   const out=connect(outer[0],inner[0]),back=connect(inner[1],outer[1]);
    if(out&&back)add(units,idx,2,out,back,strategy);
   };
   for(const a of feed.outer){
@@ -140,8 +189,7 @@ export function assemble(form,base,feeds,independent=[]){
 // Compare purchase strategies on the same physical flights before ranking.
 export function selectOffers(form,base,plans){
  const adults=Math.max(1,Number(form.adults)||1);
- const direct=base.filter(r=>r.priced!==false&&r.total>0&&r.durationMin>0&&r._q!=="partial"&&
-   r.segments?.length===(r.roundTrip?2:1)&&r.segments.every(s=>validLeg(s)&&s.transferCountKnown!==false));
+ const direct=base.filter(r=>directFare(form,r));
  const best=Math.min(...direct.map(r=>r.total));
  const winners=rows=>{
   const byFlight=new Map();
@@ -161,8 +209,8 @@ export function selectOffers(form,base,plans){
  });
  const score=r=>r.total+adults*(r.durationMin*6+stops(r).length*1800);
  const tickets=winners([...direct,...value]).sort((a,b)=>score(a)-score(b));
- const explicit=form.via||form.stay&&form.stay!=="any";
- const trips=viable.filter(r=>stops(r).some(s=>s.daylight>=180)&&
+ const explicit=form.via||form.round&&form.returnVia||form.sameHub&&form.round||form.stay&&form.stay!=="any";
+ const trips=viable.filter(r=>(explicit||stops(r).some(s=>s.daylight>=180))&&
    (explicit||r.total<=best*1.15)&&stops(r).every(s=>!s.change||s.daylight>=360));
- return {tickets,trips};
+ return {tickets,trips,direct};
 }

@@ -6,6 +6,8 @@ import "./documents.css";
 import "./deals.css";
 import {hotelOffers,providers,providerOffers} from "./domain/hotel-offers.js";
 import "./flights.css";
+import {fareReader,exploreFares} from "./domain/explorer.js";
+import {exampleFlights} from "./domain/example.js";
 import {cities,cityCode,pilot,assemble,selectOffers} from "./domain/planner.js";
 import "./home.css";
 import "./journeys.css";
@@ -3134,7 +3136,7 @@ function SearchSheet({ form, setForm, onClose, onSubmit, setToast }) {
 		e.stopPropagation();
 		setForm({
 			...form,
-            via:null,
+            via:null,returnVia:null,
 			origin: form.dest,
 			dest: form.origin
 		});
@@ -3156,12 +3158,13 @@ function SearchSheet({ form, setForm, onClose, onSubmit, setToast }) {
 	})} /></div>
       <FlightOptions form={form} setForm={setForm}/>
       <button className="fl-primary" disabled={!valid} aria-disabled={!valid} onClick={()=>valid?onSubmit():setToast("Укажите города и даты")}>Найти билеты</button>
+      <SearchExample/>
       </div>
     </Overlay>
     {picker && <AirportPicker title={picker === "origin" ? "Откуда" : "Куда"} onClose={() => setPicker(null)} onPick={(a) => {
 		setForm({
 			...form,
-            via:picker==="dest" || a.code===form.via?.code ? null : form.via,
+            returnVia:null,via:picker==="dest" || a.code===form.via?.code ? null : form.via,
 			[picker]: a
 		});
 		setPicker(null);
@@ -3327,21 +3330,27 @@ function FlightArt({code}){
 }
 function FlightOptions({form,setForm}){
  const hubs=pilot({...form,noSplit:false});
- const [open,toggle]=useState(!!form.via);
+ const [open,toggle]=useState(!!form.via||!!form.returnVia);
  const set=data=>setForm({...form,...data});
  if(!hubs.length)return <p className="fl-note">Для этого направления ищем обычные авиабилеты.</p>;
  const groups=[...new Set(Object.values(cities).map(c=>c[1]))];
  return <section className="fl-extra">
-  <button className="fl-between" aria-expanded={open} onClick={()=>toggle(!open)}><span>Пожелания к пересадке<small>{form.noSplit?"Только авиабилеты":form.via?"Через "+form.via.hub:"Любой город · "+(({short:"6–12 часов",day:"12–24 часа",long:"1–3 суток"})[form.stay]||"до 3 суток")}</small></span>{open?"−":"＋"}</button>
-  {open&&<><label><input type="checkbox" checked={!form.noSplit} onChange={e=>set({noSplit:!e.target.checked,via:null,goal:'best'})}/>Искать отдельные билеты с остановкой</label>
+  <button className="fl-between" aria-expanded={open} onClick={()=>toggle(!open)}><span>Пожелания к пересадке<small>{form.noSplit?"Только авиабилеты":form.via||form.round&&form.returnVia?[form.via?.hub,form.round&&form.returnVia?.hub].filter(Boolean).join(" / "):"Любой город · "+(({short:"6–12 часов",day:"12–24 часа",long:"1–3 суток"})[form.stay]||"до 3 суток")}</small></span>{open?"−":"＋"}</button>
+  {open&&<><label><input type="checkbox" checked={!form.noSplit} onChange={e=>set({noSplit:!e.target.checked,via:null,returnVia:null,goal:'best'})}/>Искать отдельные билеты с остановкой</label>
   {!form.noSplit&&<>
-   <label>По дороге туда<select value={form.via?.code||""} onChange={e=>{const code=e.target.value;set({via:code?{code,hub:flightHubName(code)}:null,goal:code?"country":"best"})}}>
+   {(form.round?["via","returnVia"]:["via"]).map(k=><label key={k}>{k==="via"?"Туда через":"Обратно через"}<select value={k==="returnVia"&&form.sameHub?"same":form[k]?.code||""} onChange={e=>{
+    const code=e.target.value,sameHub=k==="returnVia"?code==="same":form.sameHub;
+    const change={[k]:code&&code!=="same"?{code,hub:flightHubName(code)}:null,sameHub};
+    const next={...form,...change};
+    set({...change,goal:next.via||next.round&&(next.returnVia||sameHub)?"country":"best"});
+   }}>
     <option value="">Любой город</option>
-    {groups.map(g=><optgroup label={g} key={g}>{Object.keys(cities).filter(k=>cities[k][1]===g&&cityCode(k)!==cityCode(form.dest.code)).map(k=><option key={k} value={k}>{cities[k][0]}</option>)}</optgroup>)}
-   </select></label>
+    {k==="returnVia"&&<option value="same">Тот же город</option>}
+    {groups.map(g=><optgroup label={g} key={g}>{Object.keys(cities).filter(c=>cities[c][1]===g&&cityCode(c)!==cityCode(form.dest.code)).map(c=><option key={c} value={c}>{cities[c][0]}</option>)}</optgroup>)}
+   </select></label>)}
    <label>Остановка<select value={form.stay||"any"} onChange={e=>set({stay:e.target.value})}><option value="any">6–72 часа</option><option value="short">6–12 часов</option><option value="day">12–24 часа</option><option value="long">1–3 суток</option></select></label>
    {form.round&&<><label>Ночей в месте отдыха<select value={form.minimum||0} onChange={e=>set({minimum:+e.target.value})}>{[0,1,2,3,4,5,7,10,14].map(n=><option value={n} key={n}>{n?"От "+n:"Любое число"}</option>)}</select></label>
-   <label><input type="checkbox" checked={!form.sameHub} onChange={e=>set({sameHub:!e.target.checked})}/>Разные города туда и обратно</label></>}
+</>}
    <label><input type="checkbox" checked={!!form.noChange} onChange={e=>set({noChange:e.target.checked})}/>Только подтверждённые стыковки в одном аэропорту</label>
    <small>Обратная дата — вылет из места отдыха. Возвращение домой может быть позже. Соседние даты ±3 дня покажем в выдаче.</small>
   </>}</>}
@@ -3402,6 +3411,51 @@ function RouteCard({query,r,onOpen,liked,onLike,badge,compact=false}){
   </button></article>
 }
 const flightNight=r=>r.segments.some(s=>[s.departHM,s.arriveHM].some(x=>x&&parseInt(x,10)<6))||stopsOf(r).some(s=>s.nights>0);
+function FareCompare({rows,query,onOpen,demo=false}){
+ const [choice,choose]=useState(0);
+ const [open,toggle]=useState(demo);
+ const cheap=[...rows].sort((a,b)=>a.total-b.total||a.durationMin-b.durationMin);
+ const fast=[...cheap].sort((a,b)=>a.durationMin-b.durationMin)[0];
+ const nested=cheap.find(r=>r.strategy==="nested");
+ const other=cheap.find(r=>r.strategy&&r!==cheap[0]&&r!==fast&&
+  (r.outbound?.stopover?.hubCode!==cheap[0]?.outbound?.stopover?.hubCode||r.return?.stopover?.hubCode!==cheap[0]?.return?.stopover?.hubCode));
+ const picks=[[cheap[0],"Дешевле"],[nested||other,nested?"Два туда-обратно":"Другой путь"],[fast,"Быстрее"]]
+  .filter(([r],i,a)=>r&&a.findIndex(x=>x[0]===r)===i);
+ if(picks.length<2)return null;
+ const r=(picks[choice]||picks[0])[0],stops=stopsOf(r);
+ const links=r.bookingLinks?.length>1?r.bookingLinks.map((u,i)=>({...u,total:u.total||r.segments[i]?.priceLive})):[{from:r.segments[0].fromCode,to:r.segments[0].toCode,returnISO:r.roundTrip,total:r.total}];
+ const gap=fast.total-r.total,delay=r.durationMin-fast.durationMin;
+ return <section className="fc">
+  {demo?<small>Пример расчёта · условные цены · 8–17 февраля 2027</small>:
+   <button className="fc-toggle" aria-expanded={open} onClick={()=>toggle(!open)}>Сравнить маршруты <span>{open?"Свернуть":"от "+rub(cheap[0].total)+" ›"}</span></button>}
+  {open&&<>
+   <div className="fc-choice">{picks.map(([row,label],i)=><button key={label} aria-pressed={row===r} onClick={()=>choose(i)}>{label}<strong>{rub(row.total)}</strong></button>)}</div>
+   <FlightScene r={r} query={query}/>
+   <div className="fc-info">
+    <strong>{query.origin} → {query.destName}{r.roundTrip?" → "+query.origin:""}</strong>
+    {stops.length===0?<div>Без пересадок · в пути {hm(r.durationMin)} {r.roundTrip?"суммарно":""}</div>:
+     ["outbound","return"].filter(k=>k==="outbound"||r.roundTrip).map(k=>{
+      const s=r[k]?.stopover;
+      return <div key={k}>{k==="outbound"?"Туда":"Обратно"} · {s?s.city+" · "+hm(s.waitMin):"прямой рейс"}
+       {s&&<small>{s.change?"Смена аэропорта · ":s.unknown?"Аэропорт нужно уточнить · ":""}{s.daylight>=180?"На город до "+hm(s.daylight):"Транзит"}</small>}</div>
+     })}
+    {gap>0&&<div className="fc-gain">На {rub(gap)} дешевле самого быстрого{delay>0?" · дольше на "+hm(delay):""}</div>}
+    {r===fast&&r.total>cheap[0].total&&<div className="fc-gain">Экономите {hm(cheap[0].durationMin-r.durationMin)} за {rub(r.total-cheap[0].total)}</div>}
+    <div className="fc-cost">{links.map((u,i)=><div key={i}><span>{u.from||r.segments[0].fromCode} {u.returnISO?"↔":"→"} {u.to||r.segments[0].toCode}</span><strong>{u.total?rub(u.total):"В общей цене"}</strong></div>)}</div>
+    {r.strategy&&<small>Самостоятельные пересадки. Оценка времени в городе оставляет по 3 часа с каждой стороны. Проверьте условия въезда и багаж.</small>}
+    {!demo&&<button className="fl-primary" onClick={()=>onOpen(r)}>Открыть маршрут · {rub(r.total)}</button>}
+   </div>
+  </>}
+ </section>
+}
+function SearchExample(){
+ const [open,toggle]=useState(false);
+ const [rows]=useState(exampleFlights);
+ return <div className="fc-example">
+  <button className="fc-toggle" aria-expanded={open} onClick={()=>toggle(!open)}>{open?"Скрыть пример":"Как найти дешевле через Китай?"}<span>{open?"−":"Пример ›"}</span></button>
+  {open&&<FareCompare demo rows={rows} query={{origin:"Москва",destName:"Пхукет",destCode:"HKT"}}/>}
+ </div>
+}
 function Results({query,form,onShift,routes,loading,error,onRetry,onBack,onEdit,onOpen,isLiked,onLike,explore={},view,setView}){
  const [local,setLocal]=useState({});
  const prefs=view||local,patch=data=>(setView||setLocal)({...prefs,...data});
@@ -3434,18 +3488,20 @@ function Results({query,form,onShift,routes,loading,error,onRetry,onBack,onEdit,
    return <button key={n} aria-pressed={!n} onClick={()=>n&&onShift(f)}>{flightLabel(localDay(f.dep))}{f.round?" – "+flightLabel(localDay(f.ret)):""}<b>{isFinite(price)&&price>0?rub(price):n?"Проверить":"Выбрано"}</b></button>
   })}</div>
   <div className="fl-tabs">{["Билеты","Путешествия"].map((name,i)=><button key={name} aria-pressed={trips===!!i} onClick={()=>patch({trips:!!i,sort:"best",single:false,direct:false,avoid:""})}>{name} <span>{i?plans.length:tickets.length}</span></button>)}</div>
-  {explore.pending>0&&<div className="fl-status" role="status"><i/>Собираем маршруты · осталось {explore.pending}</div>}
-  {smart&&!trips&&plans.length>0&&<button className="fl-via" onClick={()=>patch({trips:true,sort:"best",single:false,direct:false})}>Остановки с выходом в город · от {rub(Math.min(...plans.map(r=>r.total)))} →</button>}
-  {trips&&form.via&&<button className="fl-via" onClick={onEdit}>Туда через {form.via.hub} · изменить</button>}
+  {explore.pending>0&&<div className="fl-status" role="status"><i/>Проверяем рейсы · осталось {explore.pending}</div>}
+  {smart&&!trips&&plans.length>0&&<button className="fl-via" onClick={()=>patch({trips:true,sort:"best",single:false,direct:false})}>Маршруты с остановкой · от {rub(Math.min(...plans.map(r=>r.total)))} →</button>}
+  {trips&&(form.via||form.returnVia||form.sameHub)&&<button className="fl-via" onClick={onEdit}>{[form.via&&"Туда через "+form.via.hub,form.returnVia&&"Обратно через "+form.returnVia.hub,form.sameHub&&"Один город пересадки"].filter(Boolean).join(" · ")} ›</button>}
+  {!!explore.checked?.length&&<small>Проверены города · {explore.checked.map(flightHubName).join(", ")}</small>}
   <div className="fl-scroll fl-chips"><button onClick={()=>show(true)}>☷ Фильтры{active?" · "+active:""}</button>
    {[["best","Лучшие"],["price","Дешевле"],["time","Быстрее"],...(trips?[["more","Больше городов"],...(form.round?[["rest","Дольше на месте"]]:[])]:[])].map(([k,s])=><button key={k} aria-pressed={sort===k} onClick={()=>patch({sort:k})}>{s}</button>)}</div>
+  {smart&&sorted.length>1&&<FareCompare rows={sorted} query={query} onOpen={onOpen}/>}
   {explore.partial&&<small className="fl-warn">Не все цены удалось проверить. <button onClick={onRetry}>Повторить</button></small>}
   {loading||explore.pending&&!sorted.length&&!partialRows.length?<><Skeleton/><Skeleton/></>:sorted.length?sorted.map((r,i)=><RouteCard key={r.id} compact={!trips} {...{r,query,onOpen,onLike}} liked={isLiked(r)} badge={ranked.length<2?"":r.total===min?"Лучшая цена":r.durationMin===fast?"Быстрее всего":i===0&&sort==="best"?"Выбор TripWise":""}/>):partialRows.length?null:<div className="fl-empty">
    <img alt="" src={journeyArt("tickets")}/><h2>{error?error===401?"Откройте поиск в Telegram":error===429?"Лимит запросов исчерпан":"Нет ответа от поиска":active?"Нет совпадений":trips&&!pilot(form).length?"Маршрут вне подборки" :smart?"Подходящих рейсов пока нет":"На эти даты вариантов нет"}</h2>
-   <p>{error?error===401?"Для поиска нужна активная сессия мини-приложения.":"Попробуйте повторить запрос позже.":trips&&!pilot(form).length?"Составные маршруты пока доступны из Москвы по выбранным направлениям." :smart&&trips?"Не нашли остановку с тремя часами на город. Попробуйте соседние даты.":smart?"Проверили прямые рейсы и выгодные стыковки. Попробуйте другие даты.":"Попробуйте соседний день или другой город пересадки."}</p>
+   <p>{error?error===401?"Для поиска нужна активная сессия мини-приложения.":"Попробуйте повторить запрос позже.":trips&&!pilot(form).length?"Составные маршруты пока доступны из Москвы по выбранным направлениям." :smart&&trips?"Нет подходящих стыковок. Попробуйте соседние даты или другой город.":smart?"Проверили прямые рейсы и выгодные стыковки. Попробуйте другие даты.":"Попробуйте соседний день или другой город пересадки."}</p>
    <button className="fl-primary" onClick={error?onRetry:active?clear:onEdit}>{error?"Повторить":active?"Снять фильтры":"Изменить поиск"}</button>
   </div>}
-  {!!partialRows.length&&<details key={sorted.length?"extra":"only"} open={!sorted.length}>
+  {!!partialRows.length&&<details key={sorted.length?"extra":"only"}>
    <summary className="fl-warn" style={{padding:"14px 0",cursor:"pointer"}}>Без полного расписания · {partialRows.length} · от {rub(Math.min(...partialRows.map(r=>r.total)))}</summary>
    <small>Aviasales не передал все участки. Время в пути с учётом пересадок неизвестно.</small>
    <div style={{display:"grid",gap:12,marginTop:12}}>{orderedRoutes(partialRows,"price").map(r=><RouteCard key={r.id} compact {...{r,query,onOpen,onLike}} liked={isLiked(r)}/>)}</div>
@@ -14350,6 +14406,7 @@ function App() {
 	});
 	const [routes, setRoutes] = useState([]);
   const [explore,setExplore]=useState({}),[flightView,setFlightView]=useState({});
+  const [readFare]=useState(()=>fareReader(apiSearch));
   const plannerJob=useRef(null);
   useEffect(()=>()=>plannerJob.current?.abort(),[]);
 	const submittedForm=useRef(null);
@@ -14503,7 +14560,9 @@ function App() {
 	const datesLabel = (f) => f.dep ? f.round && f.ret ? `${fmtShort(f.dep)} — ${fmtShort(f.ret)}` : fmtShort(f.dep) : "";
 	const runSearch = async (f) => {
 		const ff = {...(f||form)};
-    if(!pilot(ff).length){ff.via=null;ff.goal="best"}
+    if(!ff.round){ff.returnVia=null;ff.sameHub=false;ff.minimum=0}
+    if(ff.sameHub)ff.returnVia=null;
+    if(!pilot(ff).length){ff.via=null;ff.returnVia=null;ff.sameHub=false;ff.goal="best"}
 		openedFromSaved.current = false;
 		if (!ff.origin || !ff.dest || !ff.dep || ff.round && !ff.ret || ff.round && ff.ret < ff.dep) {
 			setSheet(true);
@@ -14548,10 +14607,10 @@ function App() {
 		setLoading(true);
     plannerJob.current?.abort();
     const job=new AbortController();plannerJob.current=job;
-    setRoutes([]);setExplore({});setFlightView({trips:!!ff.via||ff.goal==="country",sort:["price","time"].includes(ff.goal)?ff.goal:"best"});
+    setRoutes([]);setExplore({});setFlightView({trips:!!ff.via||!!ff.returnVia||!!ff.sameHub||ff.goal==="country",sort:["price","time"].includes(ff.goal)?ff.goal:"best"});
     setSearchError(false);
 		const recForm = {
-			goal: ff.goal, via: ff.via, stay:ff.stay, noChange:ff.noChange,noSplit:ff.noSplit,minimum:ff.minimum,sameHub:ff.sameHub,
+			goal: ff.goal, via: ff.via, returnVia:ff.returnVia, stay:ff.stay, noChange:ff.noChange,noSplit:ff.noSplit,minimum:ff.minimum,sameHub:ff.sameHub,
             origin: ff.origin,
 			dest: ff.dest,
 			round: ff.round,
@@ -14583,60 +14642,29 @@ function App() {
 					children: ff.children || []
 				}
 			};
-      const res=await apiSearch(request,job.signal).catch(e=>{
-        if(e.status!==503||!pilot(ff).length)throw e;
-        return {routes:[],version:1,partial:true};
-      });
-      if(seq!==searchSequence.current)return;
-      trackGoal("flight_results",{count:res.routes.length, hasStop:res.routes.some(r=>r.stopover)});
-			setRoutes(res.routes);
-            const fare=previousFare(res.routes,ff,AIRPORTS);
-            if(fare){
-              const at=Date.now();
-              setRecent(items=>items.map(x=>x.form===recForm?{...x,fare,at}:x));
-            }
-			if (res.priceNotice) setQuery(q => ({ ...q, priceNotice: res.priceNotice }));
-			const reveal=rows=>{
-        const match=pendingOpenId.current&&rows.find(x=>x.id===pendingOpenId.current);
-        if(match){pendingOpenId.current=null;setSelected(match);setStack(["results","detail"])}
-      };
-      reveal(res.routes);
-      setLoading(false);
-      if(res.version===1){
-        const allHubs=pilot(ff);
-        const hubs=allHubs.slice(0,ff.sameHub&&ff.via?1:5);
-        const extra=ff.sameHub&&ff.via?[]:allHubs.slice(hubs.length);
-        let feeds=[],dates={},partial=!!res.partial,stale=!!res.stale,rows=[],pending=hubs.length;
-        const more=async()=>{
-          if(pending||!extra.length||job.signal.aborted||seq!==searchSequence.current)return;
-          const next=extra.splice(0,2);pending=next.length;update();
-          await Promise.all(next.map(phase));
-        };
-        const update=()=>{if(seq===searchSequence.current&&!job.signal.aborted)setExplore({pending,partial,dates,stale,rows,more:extra.length?more:null,next:extra.slice(0,2)})};
-        update();
-        const phase=async plannerHub=>{
-          if(seq!==searchSequence.current||job.signal.aborted)return;
-          try{
-            const data=await apiSearch({...request,plannerHub},job.signal);
-            if(seq!==searchSequence.current||job.signal.aborted)return;
-            stale||=!!data.stale;
-            if(plannerHub==="calendar")dates=data.dates||{};
-            else if(data.hub===plannerHub){
-              partial||=!!data.partial;
-              feeds.push(data);rows=assemble(ff,res.routes,feeds,res.singleLegs);
-              reveal(rows);
-            }else partial=true;
-          }catch{if(plannerHub!=="calendar")partial=true}
-          finally{if(plannerHub!=="calendar")pending--;update()}
-        };
-        const queue=[...hubs];
-        const worker=async()=>{while(queue.length&&!job.signal.aborted)await phase(queue.shift())};
-        await Promise.all([phase("calendar"),worker(),worker()]);
-        if(seq===searchSequence.current){
-          pendingOpenId.current=null;
-          if(rows.length)trackGoal("planned_routes",{count:rows.length});
+      await exploreFares(ff,request,readFare,job.signal,state=>{
+        if(seq!==searchSequence.current||job.signal.aborted)return;
+        const {base,baseChanged,error,...progress}=state;
+        if(baseChanged){
+          setRoutes(base.routes);
+          trackGoal("flight_results",{count:base.routes.length,hasStop:base.routes.some(r=>r.stopover)});
+          if(base.priceNotice)setQuery(q=>({...q,priceNotice:base.priceNotice}));
         }
-      }
+        setExplore(progress);
+        setSearchError(error||false);
+        if(base.routes.length||progress.rows.length||!progress.pending)setLoading(false);
+        const match=pendingOpenId.current&&[...base.routes,...progress.rows].find(x=>x.id===pendingOpenId.current);
+        if(match){pendingOpenId.current=null;setSelected(match);setStack(["results","detail"])}
+        if(!progress.pending){
+          const offers=pilot(ff).length?selectOffers(ff,base.routes,progress.rows).tickets:base.routes.filter(x=>!incompleteFare(x));
+          const fare=previousFare(offers,ff,AIRPORTS);
+          if(fare){
+            const at=Date.now();
+            setRecent(items=>items.map(x=>x.form===recForm?{...x,fare,at}:x));
+          }
+        }
+      });
+      if(seq===searchSequence.current&&!job.signal.aborted)pendingOpenId.current=null;
 		} catch (error) {
 			if (seq !== searchSequence.current) return;
 			setSearchError(error.status||true);
