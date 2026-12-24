@@ -1,3 +1,4 @@
+import {attachBackSwipe,lockWindow} from "./domain/navigation.js";
 import {flightCards,vehicleFor,vehicles,displayAmount,scanPass} from "./domain/trip-tools.js";
 import {stopKind,stopNights,cityVisit,fareGap,inviteMessage} from "./domain/flight-display.js";
 import { documentChecked, orderedChecks, recommendedCheck, checkSummary } from "./domain/preparation.js";
@@ -2475,11 +2476,14 @@ function syncModalBack() {
 		else bb?.hide();
 	} catch {}
 }
-function useModalBack(onClose, layer, enabled=true) {
+function useModalBack(onClose, layer, enabled=true, panel=null) {
 	const close = useRef(onClose);
 	close.current = onClose;
 	const id = useRef(null);
 	if (id.current === null) id.current = ++modalSequence;
+ React.useLayoutEffect(()=>{
+  if(panel?.current&&enabled)return lockWindow(panel.current,layer,id.current);
+ },[layer,panel,enabled]);
 	useEffect(() => {
 		if(!enabled)return;
 		const entry = {
@@ -2508,8 +2512,9 @@ function telegramBack(){
  return !!(tgInitData()&&window.Telegram?.WebApp?.BackButton?.show);
 }
 function Overlay({ variant="", journey=true, full=false, children, onClose, zIndex = 90, centered = false }) {
-	useModalBack(onClose, zIndex);
-	return <div role="dialog" aria-modal="true" data-tripwise-modal className={"tw-layer "+(centered?"centered ":"")+variant} style={{
+	const panel=useRef(null);
+ useModalBack(onClose, zIndex,true,panel);
+ return <div ref={panel} role="dialog" aria-modal="true" data-tripwise-modal className={"tw-layer "+(centered?"centered ":"")+variant} style={{
 		position: "fixed",
 		inset: 0,
 		zIndex,
@@ -2563,8 +2568,9 @@ function SheetHead({ art, title, onClose }) {
  </div>;
 }
 function FullScreenOverlay({ variant="", children, onClose, journey=false }) {
-	useModalBack(onClose, 72);
-	return <div role="dialog" aria-modal="true" data-tripwise-modal className={"tw-page "+variant} style={{
+	const panel=useRef(null);
+ useModalBack(onClose, 72,true,panel);
+ return <div ref={panel} role="dialog" aria-modal="true" data-tripwise-modal className={"tw-page "+variant} style={{
 		position: "fixed",
 		inset: 0,
 		zIndex: 72,
@@ -3732,8 +3738,8 @@ function ProfilePanel({section,profile,notifyPrefs,onNotifyChange,onProfileSave,
   <form className="account-edit" onSubmit={submit}>
    {section==="defaults"&&<>
     <p>Для поиска билетов и новых поездок. Созданные поездки останутся без изменений.</p>
-    <button type="button" className="account-picker" onClick={()=>showAirport(true)}>Откуда летите<span>{origin?origin.city+" · "+origin.code:values.homeAirport||"Выбрать"} ›</span></button>
-    {(origin||values.homeAirport)&&<button type="button" className="account-link" onClick={()=>update(p=>({...p,homeAirport:"",homeCity:""}))}>Сбросить город вылета</button>}
+    <button type="button" className="account-picker" onClick={()=>showAirport(true)}>Откуда отправляетесь<span>{origin?origin.city+" · "+origin.code:values.homeAirport||"Выбрать"} ›</span></button>
+    {(origin||values.homeAirport)&&<button type="button" className="account-link" onClick={()=>update(p=>({...p,homeAirport:"",homeCity:""}))}>Сбросить город отправления</button>}
     {field("homeCountry","Страна проживания")}
    </>}
    {section==="currency"&&<>
@@ -3775,7 +3781,7 @@ function ProfilePanel({section,profile,notifyPrefs,onNotifyChange,onProfileSave,
    {error&&<p role="alert">{error}</p>}
    {!["privacy","saved"].includes(section)&&<button type="submit" className="jr-primary" disabled={busy}>{busy?"Сохраняем…":"Сохранить"}</button>}
   </form>
-  {airport&&<AirportPicker journey title="Город вылета" onClose={()=>showAirport(false)} onPick={a=>{
+  {airport&&<AirportPicker journey title="Город отправления" onClose={()=>showAirport(false)} onPick={a=>{
    update(p=>({...p,homeCity:a.city,homeAirport:a.code}));showAirport(false);
   }}/>}
  </Overlay>;
@@ -3803,7 +3809,7 @@ function Profile({ name, onTraveler, onEditName, onOpenDocs, setToast, notifyPre
   </header>
   <h2>Настройки поездок</h2>
   <section className="account-values">
-   {row("Город вылета",airport?.city||profile.homeCity||"Выбрать город",atlasArt("jet"),()=>show("defaults"))}
+   {row("Город отправления",airport?.city||profile.homeCity||"Выбрать город",journeyArt("bag"),()=>show("defaults"))}
    {row("Валюта бюджета",profile.defaultCurrency||"EUR",journeyArt("budget"),()=>show("currency"))}
   </section>
   <h2>Документы и данные</h2>
@@ -12977,7 +12983,9 @@ function Docs({ trips=[], onOpenTrip, onCreateTrip, onAddDocToTrip, preOpenDoc, 
  const [citizen,setCitizen]=useState("");
  const root=useRef(null);
  useEffect(()=>{root.current?.parentElement?.scrollTo?.(0,0);},[mode]);
- const linkedTrip=trips.find(t=>String(t.id)===String(tripId));
+ const {live,upcoming,drafts}=tripLists(trips.filter(t=>!t.deletedAt&&!t.archivedAt&&t.status!=="archived"&&!t.archived));
+ const available=[...live,...upcoming,...drafts].map(row=>row.t);
+ const linkedTrip=available.find(t=>String(t.id)===String(tripId));
  const countries=visaCountries().filter(c=>c!=="Европа (Шенген)").sort((a,b)=>a.localeCompare(b,"ru"));
  const cCfg=country?countryCfg(country):null;
  const mine=[...store.get("mydocs",[])].sort((a,b)=>b.updatedAt-a.updatedAt);
@@ -13011,7 +13019,7 @@ function Docs({ trips=[], onOpenTrip, onCreateTrip, onAddDocToTrip, preOpenDoc, 
  };
  
  const kitIds=[...new Set([...kitSel,...(cCfg?.items||[]).filter(it=>docConfig(it.id)||REQUEST_DOCS[it.id]).map(it=>it.id)])];
- const matching=trips.filter(t=>t.country===(doc?doc.country:country));
+ const matching=available.filter(t=>t.country===(doc?doc.country:country));
  const query=q.trim().toLowerCase();
  const catalog=[...templateDocs,...ALL_DOCS.filter(d=>!byTemplate(d.id))];
  function byTemplate(id){return templateDocs.some(x=>x.id===schemaKey(id));}
@@ -13072,11 +13080,11 @@ const createTripFromKit = (c) => {
 	 return <div className="docs-shell" ref={root}>
   {mode==="home" && <>
    <header><h1>Документы<br/><span>для поездки</span></h1><span className="kit-art kit-pass" aria-hidden="true"/></header>
-   {trips.length>0 && <section className="doc-trip">
+   {available.length>0 && <section className="doc-trip">
     <label htmlFor="docs-trip">Мои поездки</label>
-    <select id="docs-trip" value={tripId} onChange={e=>chooseTrip(e.target.value)}>
+    <select id="docs-trip" value={linkedTrip?.id||""} onChange={e=>chooseTrip(e.target.value)}>
      <option value="">Выберите поездку</option>
-     {trips.map(t=><option value={t.id} key={t.id}>{t.title||t.country}{t.df?" · "+ddmm(t.df):""}</option>)}
+     {available.map(t=><option value={t.id} key={t.id}>{t.title||t.country}{t.df?" · "+ddmm(t.df):" · черновик"}</option>)}
     </select>
     {linkedTrip && <>
      <p>Проверьте даты въезда и выезда из маршрута. Черновики хранятся на этом устройстве.</p>
@@ -13116,8 +13124,17 @@ const createTripFromKit = (c) => {
     </>:<>
      <label>Дата въезда · необязательно<input aria-label="Дата въезда" type="date" min={localDay()} value={df} onChange={e=>setDf(e.target.value)}/></label>
      <label>Взрослые<select value={adults} onChange={e=>setAdults(Number(e.target.value))}>{Array.from({length:9},(_,i)=><option key={i}>{i+1}</option>)}</select></label>
-     <KidsPicker ages={kidsAges} onChange={setKidsAges}/>
-     <button className="doc-cta" disabled={!country||!citizen||!!(df&&df<localDay())} onClick={()=>{setKitSel(kids?["kid_birth"]:[]);setMode("kit")}}>Показать комплект</button>
+     <div className="doc-family">
+       <div><span>Дети{kids?" · "+kidsAges.length:""}</span><button type="button" onClick={()=>setKidsAges(a=>[...a,null])}>＋ Добавить ребёнка</button></div>
+       {kidsAges.map((age,i)=><div key={i}>
+        <label>Ребёнок {i+1}<select aria-label={"Возраст ребёнка "+(i+1)} value={age??""} onChange={e=>setKidsAges(list=>list.map((v,k)=>k===i?Number(e.target.value):v))}>
+          <option value="" disabled>Укажите возраст</option>
+          {Array.from({length:18},(_,a)=><option value={a} key={a}>{a?a+" "+plural(a,"год","года","лет"):"До года"}</option>)}
+         </select></label>
+        <button type="button" aria-label={"Убрать ребёнка "+(i+1)} onClick={()=>setKidsAges(xs=>xs.filter((_,k)=>k!==i))}>×</button>
+       </div>)}
+     </div>
+     <button className="doc-cta" disabled={!country||!citizen||kidsAges.includes(null)||!!(df&&df<localDay())} onClick={()=>{setKitSel(kids?["kid_birth"]:[]);setMode("kit")}}>Показать комплект</button>
     </>}
    </div>
   </>}
@@ -15020,7 +15037,7 @@ function App() {
 	};
 	useEffect(() => {
 		const tg = typeof window !== "undefined" && window.Telegram && window.Telegram.WebApp;
-		if (!tg || !tg.BackButton) return;
+		
 		const canBack = stack.length > 0 || sheet || traveler || editName || svcOpen || newTrip || confirmTrip || !!(flow && flow.tripId);
 		let fired = false;
 		const onBack = () => {
@@ -15060,8 +15077,10 @@ function App() {
 				return;
 			}
 			const closing = stack[stack.length - 1];
-			if (closing === "trip") {
-				closeTripScreen();
+			if (closing==="results")plannerJob.current?.abort();
+      if (closing==="detail"&&openedFromSaved.current){setStack([]);return}
+      if (closing === "trip") {
+        closeTripScreen();
 				return;
 			}
 			if (closing === "results" && stack.length === 1) {
@@ -15075,11 +15094,16 @@ function App() {
 		try {
 			window.__tripwiseAppCanBack = !!canBack;
 			syncModalBack();
-			tg.BackButton.onClick?.(onBack);
+			tg?.BackButton?.onClick?.(onBack);
 		} catch (e) {}
-		return () => {
-			try {
-				if (tg.BackButton.offClick) tg.BackButton.offClick(onBack);
+		const detach=attachBackSwipe(()=>{
+      if(window.__tripwiseModalBack||canBack)onBack();
+      else if(tab!=="home")setTab("home");
+    });
+    return () => {
+      detach();
+      try {
+        if (tg?.BackButton?.offClick) tg.BackButton.offClick(onBack);
 			} catch (e) {}
 		};
 	}, [
@@ -15286,7 +15310,7 @@ function App() {
 		setTab("docs");
 		setStack([]);
 	}} setToast={setToast} notifyPrefs={notifyPrefs} onNotifyChange={changeNotifyPrefs} profile={profile} onProfileSave={saveProfile} trips={trips} />;
-	if (!sessionReady) return sessionError ? <div className="tw-boot" role="alert"><img width="108" height="94" src={atlasArt("plane")} alt=""/><strong>TripWise<em>AI</em></strong><small>Не удалось подтвердить сессию. Проверьте связь и откройте приложение через Telegram.</small><button onClick={()=>window.location.reload()}>Повторить</button></div> : null;
+	if (!sessionReady) return sessionError ? <div className="tw-boot" role="alert"><span className="tw-boot-mark" aria-hidden="true"/><strong>TripWise<em>AI</em></strong><small>Не удалось подтвердить сессию. Проверьте связь и откройте приложение через Telegram.</small><button onClick={()=>window.location.reload()}>Повторить</button></div> : null;
 	return <div style={{
 		minHeight: "100vh",
 		background: T.bg,
@@ -15343,7 +15367,7 @@ input:not([type=checkbox]):not([type=radio]),textarea,select{min-width:0;max-wid
 		zIndex: 30,
 		pointerEvents: "none"
 	}}><Logo home={tab === "home" || tab === "routes" || tab === "docs" || tab === "hotels" || tab === "profile"} /></div>
-      <div key={top==="detail"?"flight-details":top==="results"?"results"+searchSequence.current:tab+(top==="trip"?"-trip":"-main")} style={{
+      <div className="tw-main-scroll" key={top==="detail"?"flight-details":top==="results"?"results"+searchSequence.current:tab+(top==="trip"?"-trip":"-main")} style={{
 		flex: 1,
 		overflowY: "auto",
 		overscrollBehavior: "contain",

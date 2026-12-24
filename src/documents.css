@@ -63,3 +63,13 @@
 .tw-wizard-title img{width:40px;height:40px;object-fit:contain}
 .tw-wizard-title button{font-size:26px;line-height:1}
 .tw-wizard button[aria-label^="Подсказка"]{padding:0;width:36px!important;min-width:36px!important;height:36px!important;min-height:36px;font-size:16px!important}
+
+.docs-shell .doc-trip,.doc-trip label,.doc-trip select{box-sizing:border-box;min-width:0;max-width:100%}
+.doc-trip label{display:grid;grid-template-columns:minmax(0,1fr)}
+.doc-trip input[type=date]{-webkit-appearance:none;appearance:none;display:block;width:100%;max-width:100%;min-width:0;height:48px;line-height:24px;padding:10px 12px}
+.doc-trip input[type=date]::-webkit-date-and-time-value{text-align:left;min-width:0;margin:0}
+.doc-family{display:grid;gap:12px;margin:12px 0 16px}
+.doc-family>div{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px;font-size:14px;font-weight:600}
+.doc-family>div:first-child{align-items:center}
+.doc-family button{min-width:44px;min-height:44px;background:#134162;color:#b9f1ff;border:1px solid #649bbc55;border-radius:12px;font:600 14px "Golos Text",sans-serif;padding:8px 12px}
+.doc-family button[aria-label]{height:48px;font-size:22px}

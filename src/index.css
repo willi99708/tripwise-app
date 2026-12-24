@@ -1,3 +1,6 @@
 * { margin: 0; box-sizing: border-box; }
 html, body, #root { width: 100%; }
 body { background: #001831; }
+.tw-main-scroll,.tw-window,.tw-page{overscroll-behavior-y:contain}
+.tw-layer{overscroll-behavior:none}
+.tw-main-scroll:has([data-tripwise-modal]){overflow-y:hidden!important}
