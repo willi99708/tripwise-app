@@ -42,3 +42,24 @@
 [data-tripwise-modal] input[type=date]::-webkit-date-and-time-value{text-align:left;min-width:0;margin:0}
 .jr-sheet input[type=date]{padding-inline:8px!important}
 @media(max-width:385px){.jr-leg-fields{grid-template-columns:minmax(0,1fr)}}
+.tw-wizard{font:450 15px/1.45 "Golos Text",sans-serif;color:#f5fbff;overflow-wrap:anywhere}
+.tw-wizard .tw-field-group,.tw-export,.tw-answer-group{background:#0b2b4a!important;border:1px solid #2d506d!important;border-radius:18px!important;padding:14px!important;margin-bottom:12px}
+.tw-wizard .tw-field-group :is(input,textarea,select){border-radius:12px!important;background:#061e38!important;color:white!important;min-height:46px;max-width:100%;min-width:0;box-sizing:border-box}
+.tw-wizard input[type=date]{appearance:none;-webkit-appearance:none;width:100%}
+.tw-wizard .tw-field-group [aria-invalid=true]{border:1px solid #ff9aab!important}
+.tw-wizard button{min-height:44px;background:#123d60;color:#d4f1ff;border-color:#50799866;border-radius:13px;font-size:14px;font-weight:650}
+.tw-export p{margin:5px 0 0}
+.tw-export strong{font:750 18px/1.35 Manrope,sans-serif}
+.tw-answers,.tw-answer-group button{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.tw-answers{margin:18px 0 10px}
+.tw-answers button,.tw-answer-group button{color:#9fe6ff;background:none;border:0;padding:0;text-align:left}
+.tw-answer-group summary{cursor:pointer;line-height:1.4;font-weight:700;padding:5px 0}
+.tw-answer-group button{width:100%;border-radius:0;border-top:1px solid #34516d;padding:11px 0;font-size:15px}
+.tw-answer-group button span{min-width:0;color:white}
+.tw-answer-group button svg{flex:none}
+.tw-answer-group small{display:block;font:450 13px/1.45 "Golos Text",sans-serif;color:#bfd6e9}
+.tw-edit-answers{width:100%}
+.tw-wizard-title{display:flex;align-items:center;gap:10px;font:800 19px/1.26 Manrope,sans-serif;margin-bottom:16px}
+.tw-wizard-title img{width:40px;height:40px;object-fit:contain}
+.tw-wizard-title button{font-size:26px;line-height:1}
+.tw-wizard button[aria-label^="Подсказка"]{padding:0;width:36px!important;min-width:36px!important;height:36px!important;min-height:36px;font-size:16px!important}

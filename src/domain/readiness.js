@@ -159,3 +159,20 @@ export function tripPhase(t, today = localDay()) {
 		label: "Подготовка"
 	};
 }
+
+// Ticket confirmations belong to the shared plan. Expense splits do not identify passengers.
+export function roadChecks(t){
+ const b=tripBlocks(t),rows=[],summary=ticketSummary(t);
+ const add=(section,label,done)=>rows.push({kind:"road",section,label,done:!!done,id:"road:"+rows.length});
+ if(b.tickets&&t.route)add("tickets","Билеты по маршруту",summary.routeDone);
+ if(b.tickets)for(const x of [...t.flightJourneys||[],...t.manualFlights||[]]){
+  add("tickets",x.name||x.legs?.map(l=>l.flightNumber).filter(Boolean).join(" → ")||x.flightNumber||"Перелёт",
+   x.done??(x.status?x.status==="confirmed":t.checks?.tickets));
+ }
+ if(b.transport)for(const x of t.transport||[])add("transport",x.name||"Транспорт",x.done);
+ const empty=!rows.length;
+ if(!rows.length&&b.tickets)add("tickets","Добавить перелёт",false);
+ if(!rows.length&&b.transport)add("transport","Добавить транспорт",false);
+ if(empty&&rows.length)rows[0].empty=true;
+ return rows;
+}

@@ -1,6 +1,7 @@
 import { localDay, parseDay } from './route-state.js';
 
 const covers = [
+  ['kuban', /анап[аеуьы]?|сочи|краснодар|геленджик|новороссийск|туапсе|адлер|ейск|лазаревск|кабардинк|тамань|витязево|красная поляна|архипо-осиповка|джубга|горячий ключ|армавир|тихорецк|славянск-на-кубани|кропоткин|\b(aaq|krr|gdz|aer|anapa|sochi|krasnodar|gelendzhik|novorossiysk|tuapse|adler|kuban)\b/i],
   ['bangkok', /бангкок|bangkok|\b(bkk|dmk)\b/i],
   ['phuket', /пхукет|phuket|\bhkt\b/i],
   ['bali', /(?:^|[^а-я])бали(?:$|[^а-я])|денпасар|\b(bali|denpasar|dps)\b/i],
@@ -19,7 +20,7 @@ export function coverKey(trip={}) {
   }
   return 'journey';
 }
-export const coverSrc = trip => '/graphics/trip-'+coverKey(trip)+'.webp';
+export const coverSrc = trip => coverKey(trip)==='kuban'?'/graphics/atlas/kuban.webp':'/graphics/trip-'+coverKey(trip)+'.webp';
 
 export function shiftSearch(form,delta,today=localDay()) {
   if (!form?.dep || !Number.isInteger(delta) || !delta || Math.abs(delta)>3) return null;
