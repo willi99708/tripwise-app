@@ -58,3 +58,22 @@ export async function scanPass(file,ref){
   return [];
  }finally{URL.revokeObjectURL(url)}
 }
+
+export function flightCards(events,trip){
+ const groups=new Map(),output=[];
+ for(const e of events){
+  if(e.type!=="flight"){output.push(e);continue}
+  const group=e.bundle||e.id;
+  let card=groups.get(group);
+  if(!card){
+   card={...e,legs:[],aliases:[],start:e.date===trip.df};
+   groups.set(group,card);output.push(card)
+  }
+  card.legs.push(e.raw);
+  card.aliases.push(e.id,e.id.replace("fl-","fl-arr-"));
+ }
+ const arrivals=new Set([...groups.values()].flatMap(c=>c.aliases));
+ const first=output.find(e=>e.type==="flight"&&e.start);
+ for(const c of groups.values())c.start=c===first;
+ return output.filter(e=>!(first&&e.type==="trip-start")&&!(e.type==="flight-arrival"&&arrivals.has(e.id)));
+}
