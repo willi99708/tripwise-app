@@ -278,7 +278,7 @@ img.jr-thumb{width:44px;height:44px;object-fit:cover;flex-shrink:0;border-radius
 .trip-destination figure{width:47%;position:relative;display:grid;place-items:center;isolation:isolate;padding-top:14px}
 .jr-detail .trip-destination figure img:last-child{width:100%;height:auto;max-height:clamp(125px,39vw,169px);filter:drop-shadow(0 6px 6px #00132b5e)}
 .trip-destination figure svg{position:absolute;width:73%;left:-11%;top:0;z-index:-1}
-.jr-detail .trip-destination figure img:first-of-type{position:absolute;top:-2%;left:40%;width:21%;height:auto;transform:rotate(38deg);z-index:1}
+.jr-detail .trip-destination figure img.trip-vehicle{position:absolute;top:-2%;left:40%;width:21%;height:auto;transform:rotate(38deg);z-index:1}
 .trip-destination .trip-stops{flex-basis:100%;font-size:14px;margin:6px 0;color:#acf5ed;text-wrap:balance}
 .jr-detail .jr-people{flex-wrap:wrap;gap:2px}
 .jr-detail .jr-people button:first-child .trip-members{display:block;font-size:12px;line-height:1.2}
@@ -313,7 +313,7 @@ img.jr-thumb{width:44px;height:44px;object-fit:cover;flex-shrink:0;border-radius
 .jr-detail .jr-news small{display:-webkit-box;white-space:normal;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
 .jr .jr-quick,.jr .jr-plan{margin-top:4px}
 .jr-dock{padding-top:18px;background:linear-gradient(transparent,#00152b 20px)}
-[data-prep-id]:focus{outline:2px solid #8cebcf;outline-offset:-2px}
+[data-prep-id]:focus-visible:not(.tw-tasks){outline:2px solid #8cebcf;outline-offset:-2px}
 @media(max-width:365px){
  .jr .prep-main .jr-options{grid-template-columns:repeat(2,minmax(0,1fr))}
  .jr .prep-main .jr-options button{display:grid;grid-template-columns:36px 1fr;gap:2px;justify-items:start;text-align:left;padding:8px 4px;font-size:12px}
@@ -393,3 +393,37 @@ img.jr-thumb{width:44px;height:44px;object-fit:cover;flex-shrink:0;border-radius
 .tw-layer,.tw-page{top:var(--tw-offset,0px)!important;bottom:var(--tw-crop,0px)!important}
 .tw-road-actions{display:flex;gap:8px;margin-top:12px}
 .jr .tw-road-actions button{background:#123d60;color:#d4f1ff;flex:1;min-width:0;min-height:46px;font-weight:650;font-size:14px;border:1px solid #6ab5da70;border-radius:14px;padding:8px}
+
+.tw-day-cell{height:38px;display:grid;place-items:center;box-sizing:border-box}
+.jr-detail .trip-destination figure:not([data-mode="plane"]) img.trip-vehicle{top:auto;bottom:-1%;left:-6%;width:46%;transform:none;filter:drop-shadow(0 3px 4px #00132b66)}
+.tw-tools-row,.tw-members,.tw-tools-row button,.tw-settlement{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tw-tools-row button,.tw-team .tw-members button,.tw-segment button,.tw-budget button,.tw-payment button,.tw-votes button,.tw-vehicles button,.tw-new-event{
+ border:0;background:#28608855;color:#dbf4ff;border-radius:14px;min-height:44px;padding:8px 12px;font:inherit;font-weight:650;font-size:14px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+.tw-tools-row button{width:44px;justify-content:center;font-size:18px}
+.tw-tools-row button:first-child{width:auto;flex:1;justify-content:flex-start;background:none;padding:0;text-align:left;font-size:13px}
+.tw-tools-row small,.tw-budget small{display:block;color:#bed6ea;font-size:13px;font-weight:450}
+.tw-team header{justify-content:space-between}
+.tw-team .tw-members button{display:flex;align-items:center;gap:5px}
+.jr-detail .jr-quick button{display:grid;grid-template-columns:clamp(28px,9vw,42px) minmax(0,1fr);align-items:center;column-gap:7px;padding:10px 8px;min-height:66px;font-size:14px}
+.jr-quick button img{width:100%;height:auto;margin:0;grid-row:span 2}
+.jr-quick button small{font-size:12px;line-height:1.3;overflow-wrap:anywhere}
+.tw-tasks:focus{outline:none}
+.tw-tasks input{min-width:0;border-radius:12px;color:white;background:#06233b;border:1px solid #6395b4;min-height:44px;font-size:16px}
+.tw-tasks button{min-height:44px}
+.tw-tasks>div button{font-size:13px;padding:8px 12px;color:#0c243e;background:#94f3dc}
+.tw-tasks h3,.tw-budget h3,.jr-day h2{margin:0;font-size:17px}
+.tw-votes section,.tw-budget,.tw-payment,.tw-vehicles,.tw-segment{display:grid;gap:8px;margin:12px 0}
+.tw-votes button{text-align:left}
+.tw-segment,.tw-vehicles{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.tw-vehicles,.tw-settings details .tw-vehicles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.tw-vehicles button,.tw-settings details .tw-vehicles button{display:grid;justify-items:center;justify-content:stretch;gap:5px;font-size:12px;padding:8px 1px}
+.tw-vehicles img{width:100%;height:38px;object-fit:contain}
+.tw-votes button[aria-pressed=true],.tw-segment button[aria-pressed=true],.tw-vehicles button[aria-pressed=true]{color:white;background:#26547a;box-shadow:inset 0 0 0 1px #8fdfdc}
+.tw-budget section,.tw-budget details,.tw-payment{background:#113350ab;border-radius:18px;padding:14px;line-height:1.45;font-size:14px}
+.tw-budget .tw-spend{width:100%;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;text-align:left;background:none;border-top:1px solid #ffffff20;border-radius:0;padding:14px 0}
+.tw-budget .tw-spend small{grid-column:span 2}
+.tw-budget .tw-spend strong,.tw-payment b,.tw-budget h3{color:#94f3dc}
+.tw-settlement{justify-content:space-between;margin-top:12px}
+.tw-budget select{background:#08243e;border:none;color:white;padding:10px;border-radius:12px;margin-right:8px}
+.tw-flight-price summary,.tw-budget summary{padding:10px 0;cursor:pointer;font-size:15px}
+.tw-new-event,.tw-budget .tw-new-event{display:grid;width:100%;place-items:center;text-align:center;box-sizing:border-box;background:#245678;margin-bottom:10px}

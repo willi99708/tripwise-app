@@ -1,3 +1,4 @@
+import {vehicleFor,vehicles,displayAmount,scanPass} from "./domain/trip-tools.js";
 import {stopKind,stopNights,cityVisit,fareGap,inviteMessage} from "./domain/flight-display.js";
 import { documentChecked, orderedChecks, recommendedCheck, checkSummary } from "./domain/preparation.js";
 import { roadChecks, readinessGroups } from "./domain/readiness.js";
@@ -116,6 +117,29 @@ function deleteOutcome(result) {
 
 //#endregion
 //#region TripWiseAI-v7-release/frontend/src/domain/budget.js
+function AmountInput({value,onChange,...props}){
+ const ref=useRef(null),caret=useRef(null);
+ useEffect(()=>{
+  if(caret.current===null||!ref.current)return;
+  const el=ref.current;
+  let i=0,left=caret.current;
+  while(i<el.value.length&&left>0)if(el.value[i++]!==" ")left--;
+  if(document.activeElement===el)el.setSelectionRange(i,i);
+  caret.current=null;
+ });
+ return <input {...props} ref={ref} value={displayAmount(value)} onChange={e=>{
+  const raw=e.target.value.replace(/\s/g,"").replace(",",".");
+  if(!/^\d*(?:\.\d*)?$/.test(raw))return;
+  caret.current=e.target.value.slice(0,e.target.selectionStart).replace(/\s/g,"").length;
+  onChange({target:{value:raw}});
+ }}/>;
+}
+function VehiclePicker({value,change}){
+ return <div className="tw-vehicles">{Object.entries(vehicles).map(([k,label])=><button type="button" key={k} aria-pressed={value===k} onClick={()=>change(value===k?"":k)}>
+  <img alt="" src={vehicleIcon(k)}/>{label}</button>)}</div>
+}
+function vehicleIcon(k){return k==="plane"?atlasArt("plane"):journeyArt(k)}
+
 const currencyScale = (c) => 10 ** new Intl.NumberFormat("en", {
 	style: "currency",
 	currency: c
@@ -207,7 +231,7 @@ function fxToBase(t, currency, amount) {
 }
 function budgetSummary(t) {
 	const trs = activeTravelers(t), allTrs = t.travelers?.length ? t.travelers : trs, names = Object.fromEntries(allTrs.map((x) => [x.id, x.name]));
-	const me = trs.find((x) => t._viewer && String(x.memberId || "") === String(t._viewer.id || "")), groups = {};
+	const me = !t._viewer?trs[0]:trs.find((x) => t._viewer && String(x.memberId || "") === String(t._viewer.id || "")), groups = {};
 	const group = (cur) => groups[cur] || (groups[cur] = {
 		currency: cur,
 		total: 0,
@@ -2892,12 +2916,12 @@ function Calendar({ initial, onClose, onApply }) {
 		gridTemplateColumns: "repeat(7,1fr)",
 		gap: 2
 	}}>
-      {cells.map((d, i) => {
-		if (!d) return <div key={i} />;
+      {Array.from({length:42},(_,i)=>cells[i]).map((d, i) => {
+		if (!d) return <div key={i} aria-hidden="true" style={{minHeight:38}}/>;
 		const dis = d < today;
 		const sel = same(d, dep) || same(d, ret);
 		const rng = inRange(d);
-		return <div key={i} onClick={() => !dis && pick(d)} style={{
+		return <div key={i} className="tw-day-cell" onClick={() => !dis && pick(d)} style={{
 			textAlign: "center",
 			padding: "9px 0",
 			borderRadius: 9,
@@ -2973,10 +2997,10 @@ function DateRangePicker({ journey=false, title = "Выберите даты", f
 		fontSize: 12,
 		color: T.subd,
 		padding: "4px 0"
-	}}>{w}</div>)}{cells.map((d, i) => {
-		if (!d) return <div key={i} />;
+	}}>{w}</div>)}{Array.from({length:42},(_,i)=>cells[i]).map((d, i) => {
+		if (!d) return <div key={i} aria-hidden="true" style={{minHeight:38}}/>;
 		const disabled = d < min, sel = same(d, start) || same(d, end), rng = between(d);
-		return <div key={i} onClick={() => !disabled && pick(d)} style={{
+		return <div key={i} className="tw-day-cell" onClick={() => !disabled && pick(d)} style={{
 			textAlign: "center",
 			padding: "9px 0",
 			borderRadius: 9,
@@ -7875,6 +7899,22 @@ function RouteSettings({trip,close,save}){
     }}>Сохранить маршрут</button>
   </Overlay>
 }
+function QuickVote({polls,me,vote}){
+ const [pending,setPending]=useState("");
+ return <div className="tw-votes">{polls.filter(q=>q.status==="open").map(q=>
+  <section key={q.id}><strong>{q.title}</strong>
+   {(q.options||[]).map(o=><button key={o.id} aria-pressed={q.votes?.[me]===o.id} disabled={!!pending} onClick={async()=>{
+    setPending(q.id);try{await vote(q,o.id)}finally{setPending("")}
+   }}>{o.label}{q.votes?.[me]===o.id?" ✓":""}</button>)}
+   {pending===q.id&&<small>Сохраняем голос…</small>}
+  </section>)}</div>
+}
+
+function SharedPackingInput({add}){
+ const [text,setText]=useState("");
+ const save=()=>{if(text.trim()){add(text.trim());setText("")}};
+ return <div><input maxLength={120} value={text} placeholder="Что взять на всех?" onChange={e=>setText(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.nativeEvent.isComposing)save()}}/><button disabled={!text.trim()} onClick={save}>Добавить</button></div>
+}
 function PersonalTasks({trip,tr,update}){
   const tasks=trip.travelerStates?.[tr.id]?.tasks||[];
   const [name,setName]=useState(""),[busy,setBusy]=useState(false);
@@ -7885,13 +7925,13 @@ function PersonalTasks({trip,tr,update}){
     try{if(await update(tr,items,item))setName("")}
     finally{lock.current=false;setBusy(false)}
   };
-  return <div className="tw-tasks" tabIndex={-1} data-prep-id="tasks"><h3>Личные задачи</h3>
+  return <div className="tw-tasks" tabIndex={-1} data-prep-id="tasks"><h3>Мои сборы</h3>
     {tasks.map(x=><button key={x.id} data-prep-id={"task:"+x.id} aria-pressed={x.done} disabled={busy} onClick={()=>{
       const next={...x,done:!x.done};save(tasks.map(y=>y.id===x.id?next:y),next)
     }}>{x.done?"✓":"○"} {x.name}</button>)}
-    {tasks.length<50&&<div><input maxLength={120} value={name} placeholder="Добавить задачу" onChange={e=>setName(e.target.value)}/><button aria-label="Добавить задачу" disabled={busy||!name.trim()} onClick={()=>{
+    {tasks.length<50&&<div><input maxLength={120} value={name} placeholder="Что взять с собой?" onChange={e=>setName(e.target.value)}/><button aria-label="Добавить задачу" disabled={busy||!name.trim()} onClick={()=>{
       const x={id:"task"+Date.now(),name:name.trim(),done:false};save([...tasks,x],x)
-    }}>＋</button></div>}
+    }}>Добавить</button></div>}
   </div>
 }
 function CheckList({items,open}){
@@ -7908,7 +7948,7 @@ function CheckList({items,open}){
   {items.length>4&&<button onClick={()=>expand(!all)} aria-expanded={all}>{all?"Свернуть":"Все пункты · "+items.length}</button>}
  </section>
 }
-function PrepPanel({road=[],roadSections=[],personal,common,act,run,choose,personalAction,expenses,debts,groups,people,showPerson}){
+function PrepPanel({packing,decisions,road=[],roadSections=[],personal,common,act,run,choose,personalAction,expenses,debts,groups,people,showPerson}){
  const [selected,select]=useState("");
  const items=personal?.items||[];
  const categories=[
@@ -7938,15 +7978,16 @@ function PrepPanel({road=[],roadSections=[],personal,common,act,run,choose,perso
     <button key={c.key} aria-expanded={c===current} aria-pressed={c===current} onClick={()=>select(c===current?"":c.key)}>
       <img alt="" src={planArt(c.art)}/>{c.label}<small>{c.key==="road"?(road.every(x=>x.empty)?"Добавить маршрут":"Общий план · "+c.count):c.count}</small>
     </button>)}</nav>}
-   {current?.key==="road"&&road.every(x=>x.empty)?<p>Как доберётесь до места отдыха?</p>:current?current.list.length?<CheckList key={selected} items={current.list} open={personalAction}/>:
+   {current?.key==="task"?packing:current?.key==="ask"&&current.list.length?decisions:current?.key==="road"&&road.every(x=>x.empty)?<p>Как доберётесь до места отдыха?</p>:current?current.list.length?<CheckList key={selected} items={current.list} open={personalAction}/>:
     <p>{{doc:"В личном списке нет обязательных документов",ask:"Открытых вопросов пока нет",task:"Что взять с собой или сделать перед вылетом?",money:"У вас нет долгов"}[selected]}</p>:
     <section className="prep-next">
      <small>{!groupOnly&&!next&&later?"Скоро":groupOnly?"Следующий шаг":next?"Рекомендуем":"Личный план"}</small>
      <h2>{title}</h2>{hint&&<small>{hint}</small>}
     </section>}
-   {current?.key==="road"?<div className="tw-road-actions">{roadSections.map(section=><button key={section} onClick={()=>personalAction("road",{section})}>
+   {current?.key==="doc"&&current.list.length>0&&<small>Сохраните электронные документы на телефон, чтобы открыть их без интернета.</small>}
+   {current?.key==="task"?null:current?.key==="road"?<div className="tw-road-actions">{roadSections.map(section=><button key={section} onClick={()=>personalAction("road",{section})}>
     {section==="tickets"?"Авиабилеты":"Транспорт"} ›
-   </button>)}</div>:<button className="jr-main" onClick={current?()=>personalAction(selected):follow}>{current?.btn||button}<Icon d={I.arrow} size={16} color="#001831"/></button>}
+   </button>)}</div>:<button className="jr-main" onClick={current?()=>personalAction(selected):next&&["ask","task"].includes(next.kind)?()=>select(next.kind):follow}>{current?.btn||button}<Icon d={I.arrow} size={16} color="#001831"/></button>}
   </section>
   <details className="prep-total">
    <summary><img src={journeyArt("friends")} alt=""/><b>{groupOnly?"Что входит в план":"Готовность поездки"}</b>{!groupOnly&&<strong>{common.pct}%</strong>}</summary>
@@ -7973,7 +8014,7 @@ function Departure({trip,clock,onClick}){
     {short?<span className="jr-week">{Array.from({length:7},(_,i)=>{
       const d=parseDay(clock.today);d.setDate(d.getDate()+i);
       return <span key={i} data-start={i===gap} data-current={!i}>{["Вс","Пн","Вт","Ср","Чт","Пт","Сб"][d.getDay()]}<strong>{d.getDate()}</strong></span>
-    })}</span>:<span className="jr-path">Сегодня · {fmtShort(parseDay(clock.today))} <i><img alt="" src={atlasArt("plane")} style={{left:Math.min(96,Math.max(4,100-gap*100/30))+"%"}}/></i> {fmtShort(parseDay(day))}</span>}
+    })}</span>:<span className="jr-path">Сегодня · {fmtShort(parseDay(clock.today))} <i><img alt="" src={vehicleFor(trip)?vehicleIcon(vehicleFor(trip)):journeyArt("calendar")} style={{left:Math.min(96,Math.max(4,100-gap*100/30))+"%"}}/></i> {fmtShort(parseDay(day))}</span>}
   </button>
 }
 const tripPhoto=s=>typeof s==="string"&&s.length<=9500&&/^data:image\/(jpeg|webp);base64,[a-z0-9+/]+=*$/i.test(s)?s:"";
@@ -7993,7 +8034,7 @@ function DayPlan({clock,open,glyph,reminder,run}){
     const el=strip.current, active=el?.querySelector("[aria-current]");
     if(active)el.scrollLeft=active.offsetLeft-8;
   },[next?.id]);
-  return <section className="jr-focus jr-day">
+  return <section className="jr-focus jr-day"><h2>Моё путешествие</h2>
     <button onClick={()=>open(next)}><b>Сегодня · {fmtShort(parseDay(clock.today))}</b><span>Весь день ›</span></button>
     {events.length?<nav className="jr-strip" ref={strip}>{events.map(e=><button key={e.id} onClick={()=>open(e)} aria-current={e===next?"step":undefined} data-past={elapsed(e)}>
       {tripPhoto(e.raw?.photo)?<Thumb item={e.raw}/>:glyph(e.type)}
@@ -8091,7 +8132,7 @@ function InviteCard({trip,url,guest=false}){
     return ()=>{active=false}
   },[url]);
   if(guest)return <section className="tw-postcard" style={v.style}>
-   <div aria-hidden="true"><img src={atlasArt("jet")} alt=""/><img src={v.img} alt=""/><img src={journeyArt("bag")} alt=""/><img src={journeyArt("star")} alt=""/></div>
+   <div aria-hidden="true"><img src={vehicleFor(trip)?vehicleIcon(vehicleFor(trip)):journeyArt("star")} alt=""/><img src={v.img} alt=""/><img src={journeyArt("bag")} alt=""/><img src={journeyArt("star")} alt=""/></div>
    <h2>{v.title}</h2>{v.detail&&<p>{v.detail}</p>}<strong>{v.dates}</strong>
   </section>;
   return <><div className="jr-cover" style={v.style}><div><span className="invite-brand"><img alt="" src={atlasArt("tw")}/>TripWiseAI</span><strong>{v.title}</strong><p>{v.detail}</p><small>{v.dates}</small></div><img alt="" src={v.img}/></div>
@@ -8173,10 +8214,20 @@ function TripCard({t,onOpen,featured=false}){
 function formatSchedule(x) {
 	return [x.startDate ? `${ddmm(x.startDate)}${x.startTime ? " " + x.startTime : ""}` : "", x.endDate ? `${ddmm(x.endDate)}${x.endTime ? " " + x.endTime : ""}` : ""].filter(Boolean).join(" — ");
 }
+function costPreview(x){
+ const n=x.splitTravelerIds?.length||1,scale=currencyScale(x.currency||"EUR");
+ const total=Math.round((Number(x.priceAmount)||0)*(x.pricingMode==="per_person"?n:1)*scale);
+ const paid=(x.payments||[]).reduce((sum,p)=>sum+Math.round((Number(p.amount)||0)*scale),0);
+ return {total:total/scale,paid:paid/scale,n};
+}
 function validCostForm(x, kind) {
 	if (x.startDate && x.endDate && (x.endDate < x.startDate || kind === "stays" && x.endDate === x.startDate)) return "Дата окончания должна быть позже начала";
 	if (x.priceAmount !== "" && x.priceAmount != null && (!Number.isFinite(Number(x.priceAmount)) || Number(x.priceAmount) < 0 || Number(x.priceAmount) > 1e8)) return "Укажите корректную стоимость";
 	if ((x.payments || []).some((p) => p.amount !== "" && p.amount != null && (!Number.isFinite(Number(p.amount)) || Number(p.amount) < 0 || Number(p.amount) > 1e8))) return "Укажите корректные суммы оплат";
+ const {total,paid}=costPreview(x);
+ if(paid>total)return "Оплаты превышают стоимость. Укажите фактически внесённые суммы";
+ if(total&&x.splitTravelerIds?.length===0)return "Выберите, на кого делим расход";
+ if(x.payments?.some(p=>Number(p.amount)>0&&!p.travelerId))return "Укажите, кто заплатил";
 	return null;
 }
 function sharedRouteSegments(route) {
@@ -8537,6 +8588,8 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 		timeline: false
 	}));
 	const [sectionMenu,setSectionMenu]=useState(null);
+  const [funOnly,setFunOnly]=useState(false);
+  const openTimeline=()=>{setFunOnly(false);setTimelineOpen(true)};
   const [peopleOpen, setPeopleOpen] = useState(initialBlk==="people"), [travelerOpen, setTravelerOpen] = useState(null);
 	const [settingsOpen, setSettingsOpen] = useState(initialBlk==="settings"), [budgetOpen, setBudgetOpen] = useState(initialBlk === "budget"), [timelineOpen, setTimelineOpen] = useState(initialBlk === "timeline"), [activityOpen, setActivityOpen] = useState(initialBlk === "activity");
 	const [renameValue, setRenameValue] = useState(t.title || ""), [inviteOpen, setInviteOpen] = useState(false), [inviteUrl, setInviteUrl] = useState("");
@@ -8632,6 +8685,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 	});
 	const docsDone = docsUnits.done;
 	const openAskCount = (t.askGroup || []).filter((x) => x.status === "open").length;
+  const myBalances=budget.groups.filter(g=>g.myBalance!==0);
 	const viewerDebtCount = budget.groups.reduce((n, g) => n + (Number(g.myBalance || 0) < -.01 ? 1 : 0), 0);
 	const timelinePrep = [
 		...docsUnits.total ? [{
@@ -8690,6 +8744,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 			setToast(invalid);
 			return;
 		}
+  if(addSec==="expense"&&!(Number(addForm.priceAmount)>0))return setToast("Введите сумму расхода");
 		const name = addForm.name.trim();
 		if (!name || !addSec) {
 			setToast("Введите название");
@@ -8732,6 +8787,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 				} : {}
 			};
 		});
+  if(budgetOnly)setBudgetOpen(true);
 		setAddSec(null);
 	};
 	const patchArrayItem = (key, id, patch) => upd((x) => ({
@@ -9182,6 +9238,26 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 			setToast("Курсы зафиксированы для бюджета");
 		} else setToast("Не удалось получить курсы");
 	};
+  const [scanning,setScanning]=useState(false),lookedUp=useRef(new Set());
+  const scanSession=useRef(0);
+  const closeFlight=()=>{scanSession.current++;setScanning(false);setFlightOpen(false)};
+  const readBoarding=async file=>{
+   if(!file)return;
+   const session=++scanSession.current;setScanning(true);
+   try{
+    const rows=await scanPass(file,t.df);
+    if(session!==scanSession.current)return;
+    if(!rows.length)return setToast("Код не прочитан. Выберите более чёткое фото или введите номер рейса");
+    setJourneyLegs(prev=>{
+     const list=prev.filter(x=>x.flightNumber.trim());
+     for(const row of rows)if(!list.some(x=>x.date===row.date&&prettyFlightNumber(x.flightNumber)===prettyFlightNumber(row.flightNumber)))list.push(row);
+     return list;
+    });
+    setJourneyCost(prev=>({...prev,bought:true}));
+    setToast("Проверьте номера и даты рейсов перед сохранением");
+   }catch{setToast("Не удалось прочитать фото. Введите номер рейса и дату")}
+   finally{if(session===scanSession.current)setScanning(false)}
+  };
 	const addJourneyLeg = () => setJourneyLegs((a) => [...a, {
 		flightNumber: "",
 		date: a[a.length - 1]?.date || t.df || ""
@@ -9194,11 +9270,12 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 				tripId: t.id,
 				flightNumber: row.flightNumber,
 				date: row.date
-			}, 8e3);
+			}, 8e3).catch(()=>({found:false}));
 			if (!r.found) missing++;
 			if (r.providerConfigured === false) providerMissing++;
 			legs.push({
-				...r && r.flight || { flightNumber: prettyFlightNumber(row.flightNumber) },
+        ...row,flightNumber:prettyFlightNumber(row.flightNumber),
+        ...Object.fromEntries(Object.entries(r.found&&r.flight||{}).filter(([,v])=>v!=null&&v!=="")),
 				date: row.date
 			});
 		}
@@ -9215,6 +9292,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 			return;
 		}
 		const rows = journeyLegs.map((x) => ({
+    ...(x.fromCode&&x.toCode?{fromCode:x.fromCode,toCode:x.toCode}:{}),
 			flightNumber: String(x.flightNumber || "").trim().toUpperCase(),
 			date: x.date || ""
 		})).filter((x) => x.flightNumber);
@@ -9222,8 +9300,10 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 			setToast("Введите хотя бы один номер рейса");
 			return;
 		}
+  if(rows.some(r=>!r.date||!/^[A-Z0-9]{2,3}\d{1,4}[A-Z]?$/.test(r.flightNumber.replace(/[-\s]/g,""))))return setToast("Проверьте номер и дату каждого рейса");
 		const id = "fj" + Date.now();
 		const fallbackLegs = rows.map((row) => ({
+    ...row,
 			flightNumber: prettyFlightNumber(row.flightNumber),
 			compactFlightNumber: String(row.flightNumber || "").toUpperCase().replace(/[^A-Z0-9]/g, ""),
 			date: row.date,
@@ -9244,6 +9324,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 			payments: normalizePayments(journeyCost),
 			createdAt: new Date().toISOString()
 		};
+  lookedUp.current.add(t.id+":"+id);
 		upd((x) => ({
 			...x,
 			flightJourneys: [...x.flightJourneys || [], j],
@@ -9261,30 +9342,39 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 		setJourneyCost(emptyCost());
 		setToast("Перелёт добавлен · уточняю данные рейса…");
 		try {
-			const { legs, missing, providerMissing } = await enrichLegs(rows);
+			const { legs, missing, providerMissing } = await enrichLegs(fallbackLegs);
 			const first = legs[0], last = legs[legs.length - 1];
 			const enrichedName = first && first.fromCode && last && last.toCode ? `${first.fromCode} → ${last.toCode}` : initialName;
-			patchArrayItem("flightJourneys", id, {
-				legs,
-				name: enrichedName
-			});
+			if(missing<rows.length)upd(x=>({...x,flightJourneys:(x.flightJourneys||[]).map(cur=>cur.id===id?{...cur,legs,name:cur.name===initialName?enrichedName:cur.name}:cur)}));
 			if (!missing) setToast(legs.length > 1 ? "Перелёт с пересадкой уточнён" : "Данные рейса уточнены");
-			else if (providerMissing) setToast("Перелёт сохранён; live-данные появятся после подключения flight API");
+			else if (providerMissing) setToast("Рейс сохранён. Расписание пока недоступно");
 			else setToast("Перелёт сохранён; часть рейсов не найдена у провайдера");
 		} catch (e) {
 			setToast("Перелёт сохранён; данные рейса можно обновить позже");
 		}
 	};
-	const refreshJourney = async (j) => {
-		const rows = (j.legs || []).map((x) => ({
-			flightNumber: x.flightNumber,
-			date: x.date || String(x.departISO || "").slice(0, 10)
-		})).filter((x) => x.flightNumber);
-		if (!rows.length) return;
-		const { legs } = await enrichLegs(rows);
-		patchArrayItem("flightJourneys", j.id, { legs });
-		setToast("Запрос данных рейса завершён; проверьте сохранённое расписание");
-	};
+  const refreshJourney=async(j,quiet=false,key="flightJourneys")=>guarded("lookup"+j.id,async()=>{
+   const before=key==="manualFlights"?[j]:j.legs||[];
+   const rows=before.map(x=>({...x,date:x.date||x.departISO?.slice(0,10)}));
+   if(!rows.length||rows.some(x=>!x.flightNumber||!x.date))return;
+   const {legs,missing}=await enrichLegs(rows);
+   if(missing<rows.length)upd(x=>({...x,[key]:(x[key]||[]).map(item=>{
+    if(item.id!==j.id)return item;
+    if(key==="manualFlights")return JSON.stringify(j)===JSON.stringify(item)?{...item,...legs[0]}:item;
+    return JSON.stringify(item.legs)===JSON.stringify(before)?{...item,legs}:item;
+   })}));
+   if(!quiet)setToast(missing?"Часть расписания пока недоступна":"Расписание обновлено");
+  });
+  useEffect(()=>{
+   if(!open.tickets)return;
+   for(const key of ["flightJourneys","manualFlights"])for(const j of t[key]||[]){
+    const id=t.id+":"+j.id;
+    if(!j.id||lookedUp.current.has(id))continue;
+    if(!(j.legs||[j]).some(l=>l.flightNumber&&(l.date||l.departISO)&&(!l.departISO||!l.arriveISO)))continue;
+    lookedUp.current.add(id);
+    refreshJourney(j,true,key).catch(()=>{});
+   }
+  },[open.tickets,t.id,t.flightJourneys,t.manualFlights]);
 	const loadChatHistory = () => {
 		if (!chatHistory.current) chatHistory.current = (async () => {
 			const r = await sharedApi("trip-ai-history", { tripId: t.id }, 12e3);
@@ -9766,13 +9856,13 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 	}} /></div>;
 	const CostFields = ({ form, setForm }) => <><div style={{
 		display: "grid",
-		gridTemplateColumns: "1fr 95px",
+		gridTemplateColumns: "minmax(0,1fr) 95px",
 		gap: 8,
 		marginTop: 9
-	}}><input inputMode="decimal" value={form.priceAmount || ""} onChange={(e) => setForm((x) => ({
+	}}><AmountInput inputMode="decimal" value={form.priceAmount || ""} onChange={(e) => setForm((x) => ({
 		...x,
 		priceAmount: e.target.value.replace(",", ".")
-	}))} placeholder="Цена (необязательно)" style={{
+	}))} placeholder={form===addForm&&addSec==="expense"?"Сумма расхода":"Цена (необязательно)"} style={{
 		background: "#0a2947",
 		border: `1px solid ${T.line}`,
 		borderRadius: 11,
@@ -9833,11 +9923,16 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 		color: "#b7cde3",
 		marginTop: 11,
 		marginBottom: 5
-	}}>Кто уже оплатил</div>{(form.payments || []).map((pay, i) => {
+	}}>Кто уже заплатил</div>{Number(form.priceAmount)>0&&(()=>{
+ const {total,paid,n}=costPreview(form),fmt=v=>money(v,form.currency);
+ return <div className="tw-payment"><b>Всего {fmt(total)}{n>1?" · доля ≈ "+fmt(total/n)+" на человека":""}</b>
+ <span>{paid>total?"Оплаты превышают стоимость":paid===total?"Оплачено полностью":paid?"Осталось оплатить "+fmt(total-paid):"Для расчёта долгов укажите, кто уже заплатил. Если платили поровну, долга нет."}</span>
+ {!form.payments?.length&&viewerTraveler&&<button type="button" onClick={()=>setForm(prev=>({...prev,payments:[{travelerId:viewerTraveler.id,amount:String(total)}]}))}>Я оплатил всё · {fmt(total)}</button>}</div>
+ })()}{(form.payments || []).map((pay, i) => {
 		const editable = isCreator || !pay.travelerId || viewerTraveler && pay.travelerId === viewerTraveler.id;
 		return <div key={i} style={{
 			display: "grid",
-			gridTemplateColumns: "1fr 110px 28px",
+			gridTemplateColumns: "minmax(0,1fr) minmax(74px,110px) 28px",
 			gap: 6,
 			marginBottom: 6
 		}}><select disabled={!editable} value={pay.travelerId || ""} onChange={(e) => setForm((x) => ({
@@ -9853,7 +9948,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 			padding: 8,
 			color: editable ? T.text : "#b7cde3",
 			opacity: editable ? 1 : .75
-		}}><option value="">Плательщик</option>{(isCreator ? travelers : viewerTraveler ? [viewerTraveler] : []).map((tr) => <option key={tr.id} value={tr.id}>{tr.name}</option>)}{!editable && <option value={pay.travelerId}>{travelers.find((tr) => tr.id === pay.travelerId)?.name || "Участник"}</option>}</select><input disabled={!editable} inputMode="decimal" value={pay.amount || ""} onChange={(e) => setForm((x) => ({
+		}}><option value="">Плательщик</option>{(isCreator ? travelers : viewerTraveler ? [viewerTraveler] : []).map((tr) => <option key={tr.id} value={tr.id}>{tr.name}</option>)}{!editable && <option value={pay.travelerId}>{travelers.find((tr) => tr.id === pay.travelerId)?.name || "Участник"}</option>}</select><AmountInput disabled={!editable} inputMode="decimal" value={pay.amount || ""} onChange={(e) => setForm((x) => ({
 			...x,
 			payments: (x.payments || []).map((p, j) => j === i ? {
 				...p,
@@ -9877,7 +9972,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 			cursor: editable ? "pointer" : "default"
 		}}>×</div></div>;
 	})}<div onClick={() => {
-		const tr = isCreator ? travelers[0] || null : viewerTraveler;
+		const tr = viewerTraveler || (isCreator?travelers[0]:null);
 		if (!tr) return setToast("Сначала привяжите себя к путешественнику");
 		setForm((x) => ({
 			...x,
@@ -9892,7 +9987,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 		fontWeight: 800,
 		cursor: "pointer",
 		marginTop: 3
-	}}>＋ Добавить свою оплату</div></>;
+	}}>＋ Добавить платёж</div></>;
 	const JourneyCard = ({ j, legacy = false }) => {
 		const legs = legacy ? [j] : j.legs || [], warnings = journeyWarnings(legs);
 		return <div style={{
@@ -10153,9 +10248,9 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
   const complete=p.pct===100 && !state.draft;
   const nativeBack=tgInitData() && window.Telegram.WebApp.BackButton;
   const showSettings=()=>{setRenameValue(t.title||"");setSettingsOpen(true)};
-  const budgetLabel=budget.groups.length?budget.groups.map(g=>money(g.total,g.currency)).join(" · "):"Добавить расход";
+  const budgetLabel=myBalances.length===1?(myBalances[0].myBalance>0?"Вам вернут ":"Ваш долг ")+money(Math.abs(myBalances[0].myBalance),myBalances[0].currency):budget.groups.length?budget.groups.map(g=>money(g.total,g.currency)).join(" · "):"Добавить расход";
   const eventCount=timeline.filter(e=>e.type!=="trip-start"&&e.type!=="trip-end").length;
-  const eventLabel=eventCount+" "+plural(eventCount,"событие","события","событий");
+  const eventLabel=eventCount?eventCount+" "+plural(eventCount,"событие","события","событий"):"Добавить планы";
   const cta=underway||finished||complete?"Открыть таймлайн":act.btn||"Открыть";
   const present=travelers.filter(x=>!isSlot(x)), free=travelers.length-present.length;
   const labels={dates:"Даты",tickets:"Билеты",lodging:"Жильё",docs:"Документы",prep:"Общие сборы",activities:"Активности",transport:"Транспорт"};
@@ -10165,7 +10260,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
     return {key,label:labels[key],text};
   });
   const choosePrep=key=>{
-    if(key==="dates")return isCreator?setDatesOpen(true):setTimelineOpen(true);
+    if(key==="dates")return isCreator?setDatesOpen(true):openTimeline();
     if(key==="plan"){
       const panel=document.querySelector(".jr-detail .prep-total");
       if(panel){panel.open=true;panel.scrollIntoView({block:"start"})}
@@ -10209,32 +10304,42 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
     <header className="jr-hero trip-destination">
       <div><h1>{view.title}</h1>{view.detail&&<b>{view.detail}</b>}
         <p>{view.dates}{(underway||finished||state.draft)&&<><br/>{state.label}</>}</p></div>
-      <figure aria-hidden="true">
-        <svg viewBox="0 0 160 55"><path d="M4 48 Q43 -4 114 20" fill="none" stroke="#ffd889" strokeWidth="2" strokeDasharray="5 6" strokeLinecap="round"/></svg>
-        <img src={atlasArt("plane")} alt=""/><img src={view.img} alt="" fetchPriority="high"/>
+      <figure data-mode={vehicleFor(t)} aria-hidden="true">
+        {vehicleFor(t)==="plane"&&<svg viewBox="0 0 160 55"><path d="M4 48 Q43 -4 114 20" fill="none" stroke="#ffd889" strokeWidth="2" strokeDasharray="5 6" strokeLinecap="round"/></svg>}
+        {vehicleFor(t)&&<img className="trip-vehicle" src={vehicleIcon(vehicleFor(t))} alt=""/>}<img src={view.img} alt="" fetchPriority="high"/>
       </figure>
       {itinerary(t).length>1&&<p className="trip-stops">{routeText(t)}</p>}
     </header>
-    {!underway&&!finished&&!state.draft&&<Departure trip={t} clock={today} onClick={()=>isCreator?setDatesOpen(true):setTimelineOpen(true)}/>}
+    {!underway&&!finished&&!state.draft&&<Departure trip={t} clock={today} onClick={()=>isCreator?setDatesOpen(true):openTimeline()}/>}
     {isCreator&&datesOpen&&<RouteSettings trip={t} save={creatorUpd} close={()=>setDatesOpen(false)}/>}
 
 
-    <div className="jr-people">
-      <button onClick={()=>setPeopleOpen(true)} aria-label="Состав группы"><JourneyFaces people={[...present.slice(0,2),...travelers.filter(isSlot).slice(0,1)]} members={members}/><span className="trip-members">{present.length} {plural(present.length,"участник","участника","участников")}{free>0&&<small>{free} {plural(free,"место","места","мест")} свободно</small>}</span></button>
-      {isCreator&&<button aria-label="Пригласить участника" onClick={invite}>＋</button>}
+    <div className="tw-tools-row">
+      <button onClick={()=>setMode("group")} aria-label="Состав группы"><JourneyFaces people={[...present.slice(0,2),...travelers.filter(isSlot).slice(0,1)]} members={members}/><span>{present.length} {plural(present.length,"участник","участника","участников")}{free>0&&<small>{free} {plural(free,"место","места","мест")} свободно</small>}</span></button>
+      <button aria-label="Как пользоваться поездкой" onClick={()=>setToast("Обучение скоро появится")}>?</button>
       <button className="jr-settings" aria-label="Настройки поездки" onClick={showSettings}>
         <svg viewBox="0 0 24 24" height="22" width="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></svg>
       </button>
-      <button aria-label={publication.active?"Публичная":"Закрытая"} onClick={showSettings}>{!publication.active&&<svg aria-hidden="true" width="14" height="16" viewBox="0 0 16 18" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="2" y="7" width="12" height="9" rx="2"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg>}<span>{publication.active?"Публичная":"Закрытая"}</span></button>
     </div>
     <div className="jr-tabs">{[["trip","Поездка"],["group","Группа"]].map(([k,l])=>
       <button key={k} aria-pressed={mode===k} onClick={()=>setMode(k)}>{l}{k==="group"&&polls.some(q=>q.status==="open")?" · "+polls.filter(q=>q.status==="open").length:""}</button>)}</div>
     {mode==="trip"?<>
-      {underway?<DayPlan clock={today} glyph={timelineGlyph} open={e=>{setAnchor(e?.id);setTimelineOpen(true)}} reminder={!complete&&act.block&&act.title} run={runNextAction}/>:
-      !finished&&!state.draft&&(personal||!complete||viewerDebtCount>0)?<PrepPanel key={t.id} road={road} roadSections={["tickets","transport"].filter(k=>bOn[k])} personal={personal} common={p} groups={groups}
+      <div className="jr-quick">
+        <button onClick={()=>setBudgetOpen(true)}><img alt="" src={journeyArt("budget")}/><b>Бюджет</b><small>{budgetLabel}</small></button>
+        <button onClick={()=>{openTimeline()}}><img alt="" src={journeyArt("calendar")}/><b>Таймлайн</b><small>{eventLabel}</small></button>
+      </div>
+
+      {underway?<DayPlan clock={today} glyph={timelineGlyph} open={e=>{setAnchor(e?.id);openTimeline()}} reminder={!complete&&act.block&&act.title} run={runNextAction}/>:
+      !finished&&!state.draft&&(personal||!complete||viewerDebtCount>0)?<PrepPanel packing={<>{viewerTraveler&&<PersonalTasks trip={t} tr={viewerTraveler} update={updateTasks}/>}
+        <div className="tw-tasks"><h3>Для всей группы</h3>
+         {(t.custom||[]).filter(x=>!x.budgetOnly).map(x=><button key={x.id} aria-pressed={!!x.done} onClick={()=>toggleArr("custom",x.id)}>{x.done?"✓":"○"} {x.name}</button>)}
+         <SharedPackingInput add={name=>{
+           const item={id:"c"+Date.now(),name,status:"saved",done:false,createdAt:new Date().toISOString()};
+           upd(x=>({...x,custom:[...(x.custom||[]),item],blocksOn:{...tripBlocks(x),prep:true}}));
+         }}/></div></>} decisions={<QuickVote polls={polls} me={meId} vote={vote}/>} key={t.id} road={road} roadSections={["tickets","transport"].filter(k=>bOn[k])} personal={personal} common={p} groups={groups}
         people={present.map(person=>({person,score:travelerReadiness(t,person,budget)}))} showPerson={setTravelerOpen}
-        debts={budget.groups.filter(g=>g.myBalance<-.01).map(g=>({id:g.currency,label:"К оплате · "+money(-g.myBalance,g.currency),kind:"money",done:false}))}
-        act={act} run={runNextAction} choose={choosePrep} personalAction={personalAction} expenses={viewerDebtCount?viewerDebtCount+" к оплате":"Нет долгов"}/>:
+        debts={myBalances.map(g=>({id:g.currency,label:(g.myBalance>0?"Вам вернут · ":"Вы должны · ")+money(Math.abs(g.myBalance),g.currency),kind:"money",done:false}))}
+        act={act} run={runNextAction} choose={choosePrep} personalAction={personalAction} expenses={myBalances.length===1?(myBalances[0].myBalance>0?"Вам ":"Долг ")+money(Math.abs(myBalances[0].myBalance),myBalances[0].currency):myBalances.length?"Расчёты":"Нет долгов"}/>:
       (      <section className="jr-focus">
         {!underway&&!finished&&!state.draft&&<JourneyProgress pct={p.pct}/>}
         <div><div><small>{underway?state.moment:finished?state.phase.label:complete?"Подготовка завершена":"Следующий шаг"}</small>
@@ -10242,14 +10347,11 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
           <small>{underway?(state.event?state.label:"Нет ближайших событий"):finished?eventLabel:complete?"Хорошего путешествия!":act.sub}</small></div>
           <img alt="" src={planArt(underway?"calendar":finished||complete?"ready":act.block)}/>
         </div>
-        <button className="jr-main" onClick={underway||finished||complete?()=>setTimelineOpen(true):runNextAction}>{cta} <Icon d={I.arrow} size={16} color="#001831"/></button>
+        <button className="jr-main" onClick={underway||finished||complete?()=>openTimeline():runNextAction}>{cta} <Icon d={I.arrow} size={16} color="#001831"/></button>
       </section>)}
 
       {unseenActivity>0&&<button className="jr-news" onClick={openActivity}><img alt="" src={journeyArt("bell")}/><span><b>Что нового · {unseenActivity}</b><small>{String(latestActivity?.text||"Открыть историю").replace(/Загранпаспорт 6\+ мес[^·]*/i,"Загранпаспорт")}</small></span><Icon d={I.chevR} color="#cef0ff" size={15}/></button>}
-      <div className="jr-quick">
-        <button onClick={()=>setBudgetOpen(true)}><img alt="" src={journeyArt("budget")}/><b>Бюджет</b><small>{budgetLabel}</small></button>
-        <button onClick={()=>setTimelineOpen(true)}><img alt="" src={journeyArt("calendar")}/><b>Таймлайн</b><small>{eventLabel}</small></button>
-      </div>
+
       <div className="jr-plan">
         <div className="jr-title"><h2>Общий план</h2><button onClick={onRetrySync} style={{color:["blocked","error"].includes(syncState)?"#ffb8be":"#b6cee3"}}>{syncState === "blocked" ? "Не сохранено · повторить" : syncState === "local" ? "Локальный черновик" : syncState === "error" ? "Нет связи · повторяем" : syncState === "syncing" ? "Синхронизация…" : "Сохранено"}</button></div>
         {syncState==="blocked"&&<p role="alert" className="tw-sync">{syncIssue||"Сервер не подтвердил изменения"}. Изменения ожидают отправки на этом устройстве.</p>}
@@ -10343,15 +10445,16 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
       </div>
     </>:<>
 
-      <div className="tw-team">
-        <header><h2>Участники</h2><button onClick={()=>setPeopleOpen(true)}>Состав ›</button></header>
-        {travelers.filter(x=>!isSlot(x)).map(tr=>{
-          const r=travelerReadiness(t,tr,budget);
-          return <button key={tr.id} onClick={()=>setTravelerOpen(tr)}><JourneyFaces people={[tr]} members={members}/><b>{tr.name}</b><span>{r.total?r.done+" из "+r.total+" · "+r.pct+"%":"Нет задач"} ›</span></button>
-        })}
-        {isCreator&&<button onClick={invite}>＋ Пригласить участника</button>}
-        <button onClick={openActivity}>История изменений ›</button>
-      </div>
+      <section className="tw-team">
+       <header><h2>Участники</h2><button onClick={openActivity}>История ›</button></header>
+    <div className="jr-people">
+      <button onClick={()=>setPeopleOpen(true)} aria-label="Состав группы"><JourneyFaces people={[...present.slice(0,2),...travelers.filter(isSlot).slice(0,1)]} members={members}/><span className="trip-members">{present.length} {plural(present.length,"участник","участника","участников")}{free>0&&<small>{free} {plural(free,"место","места","мест")} свободно</small>}</span></button>
+      {isCreator&&<button aria-label="Пригласить участника" onClick={invite}>＋</button>}
+      <button aria-label={publication.active?"Публичная":"Закрытая"} onClick={showSettings}>{!publication.active&&<svg aria-hidden="true" width="14" height="16" viewBox="0 0 16 18" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="2" y="7" width="12" height="9" rx="2"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg>}<span>{publication.active?"Публичная":"Закрытая"}</span></button>
+    </div>
+
+       <div className="tw-members">{present.map(tr=><button key={tr.id} onClick={()=>setTravelerOpen(tr)}><JourneyFaces people={[tr]} members={members}/>{tr.name}</button>)}</div>
+      </section>
       <div className="jr-polls" tabIndex={-1} data-prep-id="questions">
 
       <div style={{
@@ -10474,7 +10577,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
     </>}
 
     <div className="jr-dock" style={{paddingBottom:`max(${bottomStr},12px)`}}>
-      <button onClick={()=>{setChatOpen(true);loadChatHistory()}}><img alt="" src={journeyArt("star")}/>Спросить о поездке…<Icon d={I.arrow} size={18} color="#94d9ff"/></button>
+      <button onClick={()=>{setChatOpen(true);loadChatHistory()}}><img alt="" src={journeyArt("star")}/>Спросить ИИ о поездке…<Icon d={I.arrow} size={18} color="#94d9ff"/></button>
     </div>
   </div>
   {isCreator && sectionMenu && <Overlay journey onClose={()=>setSectionMenu(null)}><SheetHead art="prep" title={sectionMenu.title} onClose={()=>setSectionMenu(null)}/>
@@ -10626,168 +10729,38 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 		})()}</div>) : <Empty>Для этого участника сейчас нет незакрытых личных пунктов.</Empty>}{(own||isCreator)&&!isSlot(tr)&&<PersonalTasks trip={t} tr={tr} update={updateTasks}/>}</Overlay>;
 	})()}
 
-    {budgetOpen && <Overlay journey full onClose={() => setBudgetOpen(false)}><SheetHead art="budget" title="Бюджет поездки" onClose={() => setBudgetOpen(false)} /><div style={{
-		background: "#123655",
-		border: `1px solid ${T.line}`,
-		borderRadius: 14,
-		padding: 11,
-		marginBottom: 10
-	}}><div style={{
-		display: "flex",
-		alignItems: "center",
-		gap: 8
-	}}><div style={{ flex: 1 }}><div style={{
-		fontSize: 12,
-		color: "#b7cde3"
-	}}>Базовая валюта</div><div style={{
-		fontSize: 13.5,
-		fontWeight: 800,
-		color: T.text
-	}}>{t.baseCurrency || "EUR"}{t.fxSnapshot && t.fxSnapshot.date ? ` · курс ${t.fxSnapshot.date}` : " · без конвертации"}</div></div>{isCreator && <select value={baseDraft} onChange={(e) => setBaseDraft(e.target.value)} style={{
-		background: "#0a2947",
-		border: `1px solid ${T.line}`,
-		borderRadius: 10,
-		padding: 8,
-		color: T.text
-	}}>{COST_CURRENCIES.map((c) => <option key={c}>{c}</option>)}</select>}{isCreator && <div onClick={refreshFx} className="press" style={{
-		borderRadius: 10,
-		padding: "8px 10px",
-		background: "#96dcff" + "22",
-		color: "#96dcff",
-		fontSize: 12,
-		fontWeight: 800,
-		cursor: "pointer"
-	}}>{fxBusy ? "…" : "Обновить"}</div>}</div>{budget.baseTotal != null && <div style={{
-		fontFamily: "Manrope,sans-serif",
-		fontSize: 21,
-		fontWeight: 800,
-		color: T.text,
-		marginTop: 9
-	}}>≈ {money(budget.baseTotal, budget.baseCurrency)}</div>}</div><div onClick={() => {
-		setBudgetOpen(false);
-		startAdd("expense");
-	}} className="press" style={{
-		textAlign: "center",
-		border: `1px dashed ${T.cyan}66`,
-		borderRadius: 12,
-		padding: 9,
-		color: T.cyan,
-		fontSize: 12,
-		fontWeight: 800,
-		cursor: "pointer",
-		marginBottom: 10
-	}}>＋ Добавить отдельный расход</div>{budget.groups.length ? budget.groups.map((g) => <div key={g.currency} style={{
-		background: "#0a2947",
-		border: `1px solid ${T.line}`,
-		borderRadius: 15,
-		padding: 12,
-		marginBottom: 10
-	}}><div style={{
-		display: "flex",
-		alignItems: "baseline"
-	}}><div style={{
-		fontSize: 13,
-		fontWeight: 800,
-		color: T.text,
-		flex: 1
-	}}>{g.currency}</div><div style={{
-		fontFamily: "Manrope,sans-serif",
-		fontSize: 18,
-		fontWeight: 800,
-		color: T.text
-	}}>{money(g.total, g.currency)}</div></div><div style={{
-		display: "flex",
-		gap: 10,
-		fontSize: 12,
-		color: "#b7cde3",
-		marginTop: 5,
-		flexWrap: "wrap"
-	}}><span>Оплачено поставщикам: {money(g.paid, g.currency)}</span>{g.unpaidProvider > .01 && <span style={{ color: "#ff9b62" }}>осталось оплатить {money(g.unpaidProvider, g.currency)}</span>}{budget.me && <span>Ваша доля: {money(g.myShare, g.currency)}</span>}{budget.me && <span style={{ color: g.myBalance < -.01 ? "#ff9b62" : g.myBalance > .01 ? T.green : "#b7cde3" }}>{g.myBalance < -.01 ? `Ваш баланс −${money(-g.myBalance, g.currency)}` : g.myBalance > .01 ? `Вам должны ${money(g.myBalance, g.currency)}` : "Баланс закрыт"}</span>}</div><div style={{ marginTop: 10 }}>{g.items.map((it) => <div key={it.kind + it.id} style={{
-		display: "flex",
-		gap: 8,
-		padding: "7px 0",
-		borderTop: `1px solid ${T.line}`
-	}}><div style={{ flex: 1 }}><div style={{
-		fontSize: 12,
-		color: T.text,
-		fontWeight: 700
-	}}>{it.name}{it.estimate ? " · оценка" : ""}</div><div style={{
-		fontSize: 12,
-		color: "#b7cde3"
-	}}>{(() => {
-		const ns = (it.splitIds || []).map((id) => budget.names[id]).filter(Boolean);
-		return ns.length ? `делится: ${ns.join(", ")}` : `${it.splitIds.length} ${plural(it.splitIds.length, "человек", "человека", "человек")}`;
-	})()} · оплачено {money(it.paidAmount || 0, it.currency)}</div></div><b style={{
-		fontSize: 12,
-		color: T.text
-	}}>{money(it.total, it.currency)}</b>{!it.estimate && <span onClick={() => {
-		setBudgetOpen(false);
-		openCost(it.kind, it.raw);
-	}} style={{
-		fontSize: 12,
-		color: "#96dcff",
-		fontWeight: 800,
-		cursor: "pointer"
-	}}>изменить</span>}</div>)}</div>{g.settlements.length > 0 && <><div style={{
-		fontSize: 12,
-		fontWeight: 800,
-		color: T.text,
-		marginTop: 9
-	}}>Кому скинуться</div>{g.settlements.map((s, i) => {
-		const can = isCreator || viewerTraveler && s.from === viewerTraveler.id;
-		return <div key={i} style={{
-			display: "flex",
-			alignItems: "center",
-			gap: 7,
-			marginTop: 7
-		}}><span style={{
-			fontSize: 12,
-			color: T.sub,
-			flex: 1
-		}}>{budget.names[s.from] || "Участник"} → {budget.names[s.to] || "Участник"}: <b>{money(s.amount, g.currency)}</b></span>{can && <span onClick={() => !settleBusy && markSettlement({
-			...s,
-			currency: g.currency
-		})} style={{
-			fontSize: 12,
-			color: "#96dcff",
-			fontWeight: 800,
-			cursor: "pointer"
-		}}>переведено</span>}</div>;
-	})}</>}</div>) : <div style={{
-		background: "#0a2947",
-		border: `1px dashed ${T.line}`,
-		borderRadius: 15,
-		padding: 18,
-		textAlign: "center",
-		fontSize: 12,
-		color: "#b7cde3"
-	}}>Цен пока нет. Добавьте стоимость к жилью, транспорту, активностям или перелётам.</div>}{(t.settlementPayments || []).length > 0 && <div style={{ marginTop: 12 }}><div style={{
-		fontSize: 12,
-		fontWeight: 800,
-		color: T.text,
-		marginBottom: 5
-	}}>Учтённые переводы</div>{(t.settlementPayments || []).slice(0, 20).map((x) => {
-		const can = isCreator || viewerTraveler && x.fromTravelerId === viewerTraveler.id && String(x.recordedBy || "") === String(meId || "");
-		return <div key={x.id} style={{
-			display: "flex",
-			gap: 7,
-			fontSize: 12,
-			color: T.sub,
-			padding: "6px 0",
-			borderTop: `1px solid ${T.line}`
-		}}><span style={{ flex: 1 }}>{budget.names[x.fromTravelerId] || "Участник"} → {budget.names[x.toTravelerId] || "Участник"}: <b>{money(x.amount, x.currency)}</b></span>{can && <span onClick={() => removeSettlement(x)} style={{
-			color: "#ff6db0",
-			cursor: "pointer"
-		}}>отменить</span>}</div>;
-	})}</div>}<div style={{
-		fontSize: 12,
-		color: "#b7cde3",
-		lineHeight: 1.45,
-		marginTop: 10
-	}}>Оплаты поставщикам и переводы между участниками — разные вещи. Частичная оплата не создаёт выдуманный долг: TripWise отдельно показывает, сколько ещё не оплачено поставщику.</div></Overlay>}
+    {budgetOpen && <Overlay journey full onClose={()=>setBudgetOpen(false)}><SheetHead art="budget" title="Бюджет поездки" onClose={()=>setBudgetOpen(false)}/>
+    <div className="tw-budget">
+     <button className="tw-new-event" onClick={()=>{setBudgetOpen(false);startAdd("expense")}}>＋ Добавить расход</button>
+     {!budget.groups.length&&<p>Добавьте стоимость и укажите, кто заплатил. Доли и переводы посчитаем автоматически.</p>}
+     {budget.groups.map(g=><section key={g.currency}>
+       <h3>{g.myBalance?(g.myBalance>0?"Вам вернут ":"Вы должны ")+money(Math.abs(g.myBalance),g.currency):g.settlements.length?"Переводы в группе":"Долгов между участниками нет"}</h3>
+       {g.settlements.map(s=><div key={s.from+":"+s.to} className="tw-settlement">
+        <b>{budget.names[s.from]||"Участник"} → {budget.names[s.to]||"Участник"} · {money(s.amount,g.currency)}</b>
+        {(isCreator||viewerTraveler?.id===s.from)&&<button disabled={settleBusy} onClick={()=>markSettlement(s)}>Отметить перевод</button>}
+       </div>)}
+       <p>Всего {money(g.total,g.currency)}{viewerTraveler&&" · моя доля "+money(g.myShare,g.currency)}</p>
+       <small>Оплачено {money(g.paid,g.currency)}{g.unpaidProvider>.001&&" · осталось оплатить "+money(g.unpaidProvider,g.currency)}{g.overpaidProvider>.001&&" · переплата "+money(g.overpaidProvider,g.currency)}</small>
+       {g.items.map(it=><button className="tw-spend" key={it.kind+it.id} disabled={it.estimate} onClick={()=>{setBudgetOpen(false);openCost(it.kind,it.raw)}}>
+         <b>{it.name}{it.estimate?" · оценка":""}</b><strong>{money(it.total,it.currency)}{!it.estimate&&" ›"}</strong>
+         <small>Делят · {it.splitIds.map(id=>budget.names[id]||"Участник").join(", ")}</small>
+         <small>{it.payments.length?"Внесли · "+it.payments.map(p=>(budget.names[p.travelerId]||"Участник")+" "+money(p.amount,g.currency)).join(", "):"Оплата не указана"}</small>
+       </button>)}
+     </section>)}
+     {!!t.settlementPayments?.length&&<details><summary>Учтённые переводы</summary>
+     {t.settlementPayments.map(x=><p key={x.id}>{budget.names[x.fromTravelerId]} → {budget.names[x.toTravelerId]} · {money(x.amount,x.currency)}
+       {(isCreator||viewerTraveler&&x.fromTravelerId===viewerTraveler.id&&String(x.recordedBy||"")===String(meId||""))&&<button disabled={settleBusy} onClick={()=>removeSettlement(x)}>Отменить</button>}</p>)}</details>}
+     <details><summary>Пересчёт в {budget.baseCurrency}{budget.baseTotal!=null&&budget.groups.length>1?" · ≈ "+money(budget.baseTotal,budget.baseCurrency):""}</summary>
+       <p>{t.fxSnapshot?.date?"Курс на "+t.fxSnapshot.date:"Без конвертации"}. Долги считаются в валюте каждой покупки.</p>
+       {isCreator&&<><select aria-label="Валюта итогов" value={baseDraft} onChange={e=>setBaseDraft(e.target.value)}>{COST_CURRENCIES.map(c=><option key={c}>{c}</option>)}</select><button disabled={fxBusy} onClick={refreshFx}>Обновить курс</button></>}
+     </details>
+    </div></Overlay>}
 
     {timelineOpen && <Overlay journey variant="tw-timeline" onClose={() => setTimelineOpen(false)}><SheetHead art="calendar" title="Таймлайн поездки" onClose={() => setTimelineOpen(false)} />
-      {!underway&&!finished&&(timelinePrep.length > 0 || p.total > 0) && <div style={{
+      <div className="tw-segment">{["Всё по дням","Развлечения"].map((x,i)=><button key={x} aria-pressed={funOnly===!!i} onClick={()=>setFunOnly(!!i)}>{x}</button>)}</div>
+      <button className="tw-new-event" onClick={()=>{setTimelineOpen(false);startAdd("activities");setAddForm(f=>({...f,startDate:underway?today.today:t.df||""}))}}>＋ Запланировать развлечение</button>
+      {funOnly&&!timeline.some(e=>e.type==="activity")&&<p>Добавьте событие с датой, например спа или прогулку на гидроциклах.</p>}
+      {!funOnly&&!underway&&!finished&&(timelinePrep.length > 0 || p.total > 0) && <div style={{
 		background: `linear-gradient(135deg,${"#96dcff"}14,${T.cyan}09)`,
 		border: `1px solid ${T.line}`,
 		borderRadius: 15,
@@ -10823,9 +10796,9 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 		fontSize: 12,
 		color: x.ok ? T.green : T.sub
 	}}><span>{x.icon}</span><span>{x.label} · <b>{x.value}</b></span></div>)}</div></div>}
-      {timeline.length ? (() => {
+      {funOnly&&!timeline.length?null:timeline.length ? (() => {
 		const groups = {};
-		timeline.forEach((e) => (groups[e.date] ||= []).push(e));
+		timeline.filter(e=>!funOnly||e.type==="activity").forEach((e) => (groups[e.date] ||= []).push(e));
 		return Object.entries(groups).map(([date, es]) => {
 			const dn = dayNo(date), locs = [...new Set(es.map((e) => e.location).filter(Boolean))].slice(0, 2);
 			return <section key={date} className="tw-day">
@@ -10875,6 +10848,9 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
             <div><input aria-label="Название" maxLength={80} value={renameValue} onChange={e=>setRenameValue(e.target.value)} onKeyDown={e=>e.key==="Enter"&&saveTitle()}/><button onClick={saveTitle}>Готово</button></div>
           </details>
           <button onClick={()=>setDatesOpen(true)}>Маршрут и даты <span>{routeText(t)||view.title}<br/>{view.dates} ›</span></button>
+          <details><summary>Как доберёмся <span>{vehicles[vehicleFor(t)]||"По плану"} ›</span></summary>
+           <VehiclePicker value={t.checks?.travelMode} change={travelMode=>creatorUpd(x=>({...x,checks:{...x.checks,travelMode},blocksOn:{...tripBlocks(x),tickets:!travelMode||travelMode==="plane"||ticketSummary(x).total>0,transport:true}}))}/>
+           <p>Повторное нажатие вернёт выбор по плану.</p></details>
           <details><summary>Статус <span>{state.phase.label} ›</span></summary>
             {[["preparing","Подготовка"],["waiting","Ожидание"],["completed","Завершена"],["cancelled","Отменена"]].map(([key,name])=>
               <button key={key} onClick={e=>{e.currentTarget.closest("details").open=false;creatorUpd(x=>({...x,status:key}))}}>{name}{(t.status||"preparing")===key?" ✓":""}</button>)}
@@ -10982,7 +10958,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 		gridTemplateColumns: "repeat(2,minmax(0,1fr))",
 		gap: 8,
 		marginTop: 5
-	}}><input inputMode="decimal" value={pubForm.budgetMin} onChange={(e) => setPubForm((f) => ({
+	}}><AmountInput inputMode="decimal" value={pubForm.budgetMin} onChange={(e) => setPubForm((f) => ({
 		...f,
 		budgetMin: e.target.value.replace(",", ".")
 	}))} placeholder="от" style={{
@@ -10992,7 +10968,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 		padding: 9,
 		color: T.text,
 		outline: "none"
-	}} /><input inputMode="decimal" value={pubForm.budgetMax} onChange={(e) => setPubForm((f) => ({
+	}} /><AmountInput inputMode="decimal" value={pubForm.budgetMax} onChange={(e) => setPubForm((f) => ({
 		...f,
 		budgetMax: e.target.value.replace(",", ".")
 	}))} placeholder="до" style={{
@@ -11256,7 +11232,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
     {addSec && <Overlay journey full onClose={() => setAddSec(null)}><SheetHead art={addSec} title={addSec === "stays" ? "Добавить жильё" : addSec === "transport" ? "Добавить транспорт" : addSec === "custom" ? "Добавить в сборы" : addSec === "expense" ? "Добавить расход" : "Добавить активность"} onClose={() => setAddSec(null)} /><input autoFocus value={addForm.name} onChange={(e) => setAddForm((x) => ({
 		...x,
 		name: e.target.value
-	}))} placeholder={addSec === "stays" ? "Hotel Norge" : addSec === "transport" ? "Такси, паром, трансфер…" : addSec === "custom" ? "Страховка, eSIM, адаптер…" : addSec === "expense" ? "Бензин, парковка, продукты…" : "Музей, экскурсия, встреча…"} style={{
+	}))} placeholder={addSec === "stays" ? "Hotel Norge" : addSec === "transport" ? "Такси, паром, трансфер…" : addSec === "custom" ? "Адаптер, зарядка, купальник…" : addSec === "expense" ? "Бензин, парковка, продукты…" : "Музей, экскурсия, встреча…"} style={{
 		width: "100%",
 		background: "#0a2947",
 		border: `1px solid ${T.line}`,
@@ -11329,12 +11305,14 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 		cursor: "pointer"
 	}}>Удалить пункт</div></Overlay>}
 
-    {flightOpen && <Overlay journey variant="tw-flight-form" onClose={() => setFlightOpen(false)}><SheetHead art="tickets" title="Добавить перелёт" onClose={() => setFlightOpen(false)} /><div style={{
+    {flightOpen && <Overlay journey variant="tw-flight-form" onClose={closeFlight}><SheetHead art="tickets" title="Добавить перелёт" onClose={closeFlight} />
+      <label className="tw-new-event">{scanning?"Читаем код…":"Считать посадочный с фото"}<input type="file" accept="image/*" hidden disabled={scanning} onChange={e=>{const file=e.target.files?.[0];e.target.value="";readBoarding(file)}}/></label>
+      <div style={{
 		fontSize: 12,
 		color: "#b7cde3",
 		lineHeight: 1.45,
 		marginBottom: 10
-	}}>Укажите местную дату вылета каждого рейса.</div>{journeyLegs.map((leg, i) => <div key={i} style={{
+	}}>Фото остаётся на устройстве. Проверьте дату и год или введите рейс вручную.</div>{journeyLegs.map((leg, i) => <div key={i} style={{
 		background: "#0a2947",
 		border: `1px solid ${T.line}`,
 		borderRadius: 12,
@@ -11345,7 +11323,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 		color: "#b7cde3",
 		marginBottom: 6
 	}}>{i === 0 ? "Рейс" : `Рейс после пересадки ${i}`}</div><div className="jr-leg-fields"><label>Номер рейса<input aria-label="Номер рейса" value={leg.flightNumber} onChange={(e) => setJourneyLegs((a) => a.map((x, j) => j === i ? {
-		...x,
+		 date:x.date,
 		flightNumber: e.target.value.toUpperCase()
 	} : x))} placeholder="CA-754" style={{
 		background: "#123655",
@@ -11356,7 +11334,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 		outline: "none",
 		textTransform: "uppercase"
 	}} /></label><label>Дата вылета<input aria-label="Дата вылета рейса" type="date" value={leg.date} onChange={(e) => setJourneyLegs((a) => a.map((x, j) => j === i ? {
-		...x,
+		 flightNumber:x.flightNumber,
 		date: e.target.value
 	} : x))} style={{
 		background: "#123655",
@@ -11377,10 +11355,10 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 		fontWeight: 800,
 		cursor: "pointer",
 		margin: "4px 0 10px"
-	}}>＋ Добавить пересадку</div><label style={{display:"flex",alignItems:"center",gap:10,minHeight:44}}><input type="checkbox" checked={!!journeyCost.bought} onChange={e=>setJourneyCost({...journeyCost,bought:e.target.checked})}/>Билеты уже куплены</label>{CostFields({
+	}}>＋ Добавить пересадку</div><label style={{display:"flex",alignItems:"center",gap:10,minHeight:44}}><input type="checkbox" checked={!!journeyCost.bought} onChange={e=>setJourneyCost({...journeyCost,bought:e.target.checked})}/>Билеты уже куплены</label><details className="tw-flight-price"><summary>Стоимость и оплата · необязательно</summary>{CostFields({
 		form: journeyCost,
 		setForm: setJourneyCost
-	})}<div onClick={addFlightJourney} className="press" style={{
+	})}</details><div onClick={scanning?undefined:()=>guarded("add-flight",addFlightJourney)} className="press" style={{
 		marginTop: 12,
 		textAlign: "center",
 		background: "#f5eddc",
@@ -11663,7 +11641,8 @@ function MiniSwitch({ on, onChange, label }) {
 function NewTripSheet({ onClose, onCreate, profile = {} }) {
   const [customTitle,setCustomTitle]=useState("");
 	const [q, setQ] = useState(""), [dest, setDest] = useState(null), [df, setDf] = useState(""), [dt, setDt] = useState(""), [adults, setAdults] = useState(1), [kidsAges, setKidsAges] = useState([]);
-  const blocks=tripBlocks({});
+  const [travelMode,setTravelMode]=useState("");
+  const blocks=tripBlocks({blocksOn:{tickets:!travelMode||travelMode==="plane"}});
   const [points,setPoints]=useState([]);
   const rows=points.map(x=>x.kind==="main"?{...x,city:dest?.city||"",country:dest?.country||""}:x);
   const changePoints=items=>{
@@ -11713,6 +11692,7 @@ function NewTripSheet({ onClose, onCreate, profile = {} }) {
 			children: kidsAges,
 			route: null,
 			checks: {
+        travelMode,
         ...(rows.length?{stopsV1:rows}:{}),
 				tickets: false,
 				lodgeMain: false,
@@ -11794,6 +11774,7 @@ function NewTripSheet({ onClose, onCreate, profile = {} }) {
 	}} style={{ marginBottom: 12 }} />
   <button className="jr-unsure" onClick={()=>{setDf("");setDt("")}}>{df?"Сбросить даты":"Пока не знаю даты · сохранится черновик"}</button>
   {dest&&(rows.length?<StopEditor rows={rows} change={changePoints} from={df} to={dt}/>:<button className="tw-add" onClick={()=>setPoints([{id:"p"+Date.now(),kind:"stop",city:"",country:"",from:"",to:""},mainStop({dcName:dest.city,country:dest.country})])}>＋ Добавить остановку или страну</button>)}
+  <h3>Как доберётесь?</h3><VehiclePicker value={travelMode} change={setTravelMode}/>
   <h3>Кто едет</h3>
   <div style={{
 		display: "flex",
@@ -11990,7 +11971,7 @@ function PublicFilters({ filters, setFilters, countries, onClose, onReset }) {
 		display: "grid",
 		gridTemplateColumns: "repeat(2,minmax(0,1fr))",
 		gap: 8
-	}}><input inputMode="decimal" placeholder="от" value={filters.budgetMin} onChange={(e) => set("budgetMin", e.target.value.replace(/[^\d.,]/g, "").replace(",", "."))} style={inp} /><input inputMode="decimal" placeholder="до" value={filters.budgetMax} onChange={(e) => set("budgetMax", e.target.value.replace(/[^\d.,]/g, "").replace(",", "."))} style={inp} /></div>
+	}}><AmountInput inputMode="decimal" placeholder="от" value={filters.budgetMin} onChange={(e) => set("budgetMin", e.target.value.replace(/[^\d.,]/g, "").replace(",", "."))} style={inp} /><AmountInput inputMode="decimal" placeholder="до" value={filters.budgetMax} onChange={(e) => set("budgetMax", e.target.value.replace(/[^\d.,]/g, "").replace(",", "."))} style={inp} /></div>
     <div style={{
 		fontSize: 12,
 		color: "#b7cde3",
@@ -13817,7 +13798,7 @@ function Hotels({ setToast, preOpen, onPreDone, trip = null, onBack, onAddStay }
 					{locations.map(name=><option key={name}>{name}</option>)}
 				</select>}
 				<DateRangeField journey from={pFrom} to={pTo} title="Даты проживания" placeholder="Заезд и выезд" minDate={today} onChange={changePromoDates} style={{minHeight:48,fontSize:15}}/>
-				<input inputMode="numeric" aria-label="Стоимость проживания в рублях" placeholder="Сумма брони, ₽ · необязательно" value={amount} onChange={e=>setAmount(e.target.value.replace(/\D/g,"").slice(0,9))}/>
+				<AmountInput inputMode="numeric" aria-label="Стоимость проживания в рублях" placeholder="Сумма брони, ₽ · необязательно" value={amount} onChange={e=>setAmount(e.target.value.replace(/\D/g,"").slice(0,9))}/>
 				{dateErr && <span role="alert">{dateErr}</span>}
 				<button type="submit">Найти скидки</button>
 			</form>
@@ -13866,7 +13847,7 @@ function Hotels({ setToast, preOpen, onPreDone, trip = null, onBack, onAddStay }
 		gridTemplateColumns: "1fr 90px",
 		gap: 8,
 		marginTop: 8
-	}}><input inputMode="decimal" value={stay.priceAmount} onChange={(e) => setStay((x) => ({
+	}}><AmountInput inputMode="decimal" value={stay.priceAmount} onChange={(e) => setStay((x) => ({
 		...x,
 		priceAmount: e.target.value.replace(",", ".")
 	}))} placeholder="Цена" style={dInput} /><select value={stay.currency} onChange={(e) => setStay((x) => ({
