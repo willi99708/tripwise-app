@@ -1,3 +1,4 @@
+import {cityVisit,fareGap,inviteMessage} from "./domain/flight-display.js";
 import { documentChecked, orderedChecks, recommendedCheck, checkSummary } from "./domain/preparation.js";
 import { readinessGroups } from "./domain/readiness.js";
 import "./account.css";
@@ -3146,13 +3147,7 @@ function SearchSheet({ form, setForm, onClose, onSubmit, setToast }) {
 	})} /> : <Icon d={I.chevR} size={18} color={T.subd} />}
         </div>)}
       </div>
-      <div style={{
-		marginTop: 12,
-		background: "#143958ac",
-		border: `1px solid ${T.line}`,
-		borderRadius: 17,
-		padding: "11px 12px"
-	}}><KidsPicker ages={form.children || []} onChange={(a) => setForm({
+      <div className="fl-kids"><KidsPicker ages={form.children || []} onChange={(a) => setForm({
 		...form,
 		children: a
 	})} /></div>
@@ -3325,18 +3320,19 @@ function FlightArt({code}){
  const c=({SGN:'HAN',CXR:'HAN',OSA:'KIX',SEL:'ICN',BJS:'PEK',SHA:'PVG'})[code]||code;
  const i=[...east,...west].indexOf(c);
  if(i>=0)return <span className="fl-art" aria-hidden="true" style={{backgroundImage:'url('+atlasArt(i<9?'east':'west')+')',backgroundPosition:(i%3)*50+'% '+(Math.floor(i/3)%3)*50+'%'}}/>;
+ if(c==="HKT")return <img className="fl-art" alt="" src={journeyArt("phuket-isle")}/>;
  const key=coverKey({dc:c});
  return <img className="fl-art" alt="" src={c==="HKG"?journeyArt("hongkong"):key==="journey"?journeyArt("mountain"):atlasArt(key)}/>;
 }
 function FlightOptions({form,setForm}){
  const hubs=pilot({...form,noSplit:false});
- const [open,toggle]=useState(!!form.via||!!form.returnVia);
+ const [open,toggle]=useState(!!form.via||!!form.returnVia||!!form.sameHub);
  const set=data=>setForm({...form,...data});
  if(!hubs.length)return <p className="fl-note">Для этого направления ищем обычные авиабилеты.</p>;
  const groups=[...new Set(Object.values(cities).map(c=>c[1]))];
- return <section className="fl-extra">
-  <button className="fl-between" aria-expanded={open} onClick={()=>toggle(!open)}><span>Пожелания к пересадке<small>{form.noSplit?"Только авиабилеты":form.via||form.round&&form.returnVia?[form.via?.hub,form.round&&form.returnVia?.hub].filter(Boolean).join(" / "):"Любой город · "+(({short:"6–12 часов",day:"12–24 часа",long:"1–3 суток"})[form.stay]||"до 3 суток")}</small></span>{open?"−":"＋"}</button>
-  {open&&<><label><input type="checkbox" checked={!form.noSplit} onChange={e=>set({noSplit:!e.target.checked,via:null,returnVia:null,goal:'best'})}/>Искать отдельные билеты с остановкой</label>
+ return <section className="fl-extra fl-options">
+  <button className="fl-between" aria-expanded={open} onClick={()=>toggle(!open)}><span>Пожелания к пересадке<small>{form.noSplit?"Только авиабилеты":form.via||form.round&&(form.returnVia||form.sameHub)?[form.via?.hub,form.round&&(form.sameHub?"Тот же город":form.returnVia&&"Обратно через "+form.returnVia.hub)].filter(Boolean).join(" · "):"Любой город · "+(({short:"6–12 часов",day:"12–24 часа",long:"1–3 суток"})[form.stay]||"до 3 суток")}</small></span>{open?"−":"＋"}</button>
+  {open&&<><label><input type="checkbox" checked={!form.noSplit} onChange={e=>set({noSplit:!e.target.checked,via:null,returnVia:null,sameHub:false,goal:'best'})}/>Искать отдельные билеты</label>
   {!form.noSplit&&<>
    {(form.round?["via","returnVia"]:["via"]).map(k=><label key={k}>{k==="via"?"Туда через":"Обратно через"}<select value={k==="returnVia"&&form.sameHub?"same":form[k]?.code||""} onChange={e=>{
     const code=e.target.value,sameHub=k==="returnVia"?code==="same":form.sameHub;
@@ -3349,10 +3345,10 @@ function FlightOptions({form,setForm}){
     {groups.map(g=><optgroup label={g} key={g}>{Object.keys(cities).filter(c=>cities[c][1]===g&&cityCode(c)!==cityCode(form.dest.code)).map(c=><option key={c} value={c}>{cities[c][0]}</option>)}</optgroup>)}
    </select></label>)}
    <label>Остановка<select value={form.stay||"any"} onChange={e=>set({stay:e.target.value})}><option value="any">6–72 часа</option><option value="short">6–12 часов</option><option value="day">12–24 часа</option><option value="long">1–3 суток</option></select></label>
-   {form.round&&<><label>Ночей в месте отдыха<select value={form.minimum||0} onChange={e=>set({minimum:+e.target.value})}>{[0,1,2,3,4,5,7,10,14].map(n=><option value={n} key={n}>{n?"От "+n:"Любое число"}</option>)}</select></label>
+   {form.round&&<><label>Ночей на месте<select value={form.minimum||0} onChange={e=>set({minimum:+e.target.value})}>{[0,1,2,3,4,5,7,10,14].map(n=><option value={n} key={n}>{n?"От "+n:"Любое число"}</option>)}</select></label>
 </>}
-   <label><input type="checkbox" checked={!!form.noChange} onChange={e=>set({noChange:e.target.checked})}/>Только подтверждённые стыковки в одном аэропорту</label>
-   <small>Обратная дата — вылет из места отдыха. Возвращение домой может быть позже. Соседние даты ±3 дня покажем в выдаче.</small>
+   <label><input type="checkbox" checked={!!form.noChange} onChange={e=>set({noChange:e.target.checked})}/>Без смены аэропорта</label>
+   <small>Дата обратно — вылет из места отдыха. Домой можно прилететь позже.</small>
   </>}</>}
  </section>
 }
@@ -3376,27 +3372,29 @@ function FlightHeart({onLike,liked,r}){
  return <button className="fl-heart" aria-label={liked?"Убрать из сохранённых":"Сохранить маршрут"} aria-pressed={!!liked} onClick={()=>onLike(r)}><Icon d={I.heart} color={liked?"#ff9fbc":"#d9eafa"}/></button>
 }
 function FlightScene({r,query}){
- const out=r.outbound?.stopover,back=r.return?.stopover;
+ const visit=s=>cityVisit(s)?s:null;
+ const out=visit(r.outbound?.stopover),back=visit(r.return?.stopover);
  const codes=[out?.hubCode,query.destCode,back?.hubCode].filter((x,i,all)=>x&&all.indexOf(x)===i);
- if(!out&&back)codes.reverse();
- return <div className="fl-scene"><svg viewBox="0 0 320 90" aria-hidden="true"><path d="M50 62 Q141 -23 259 52" fill="none" stroke="#ffda86" strokeWidth="2" strokeDasharray="5 6" strokeLinecap="round"/></svg><img alt="" src={atlasArt('plane')}/>{codes.map(c=><FlightArt key={c} code={c}/>)}</div>
+
+ return <div className="fl-scene">{codes.length>1&&<><svg viewBox="0 0 320 90" aria-hidden="true"><path d="M67 52 Q160 -14 253 52" fill="none" stroke="#ffe2a0" strokeWidth="1.6" strokeDasharray="3 5" strokeLinecap="round"/></svg><img alt="" src={atlasArt('jet')}/></>}{codes.map(c=><FlightArt key={c} code={c}/>)}</div>
 }
 function PriceGap({r}){
  if(!r.baseTotal)return null;
- return <small className={r.savings>0?"fl-green":""}>{r.savings===0?"Как обычный перелёт":rub(Math.abs(r.savings))+(r.savings>0?" дешевле":" дороже")+" обычного варианта"} · только билеты</small>
+ return <small className={r.savings>0?"fl-green":""}>{r.savings===0?"Как прямой перелёт":rub(Math.abs(r.savings))+(r.savings>0?" дешевле":" дороже")+" прямого перелёта"} · только билеты</small>
 }
 function RouteCard({query,r,onOpen,liked,onLike,badge,compact=false}){
  const adventure=!!r.strategy&&!compact;
  const stops=stopsOf(r);
- const countries=[...new Set([r.outbound?.stopover?.country,query.destCountry,r.return?.stopover?.country].filter(Boolean))];
+ const visits=stops.filter(cityVisit);
+ const countries=[...new Set([...visits.map(x=>x.country),query.destCountry].filter(Boolean))];
  const links=r.bookingLinks?.length||1;
  const price=<div className="fl-price"><b>{rub(r.total)}</b><small>{moneyLabel(query)}</small></div>;
  return <article className={"fl-card"+(adventure?" fl-trip":"")}>
   <FlightHeart {...{r,onLike,liked}}/>
   <button className="fl-body" onClick={()=>onOpen(r)}>
    {adventure?<><FlightScene {...{r,query}}/><div className="fl-content">
-    <div className="fl-tag">{badge||"С остановкой"}</div><h2>{countries.join(" + ")}</h2>
-    {['outbound','main','return'].map(k=>k==='main'?<div key={k} className="fl-place"><strong>{query.destName}</strong><span>{r.roundTrip?r.resortNights+" "+plural(r.resortNights,"ночь","ночи","ночей"):"Пункт назначения"}</span></div>:r[k]?.stopover?<div className="fl-place" key={k}><span>{r[k].stopover.city} · {k==="return"?"обратно":"туда"}</span><strong>{hm(r[k].stopover.waitMin)}</strong></div>:null)}
+    <div className="fl-tag">{badge||(visits.length?"С остановкой":"С пересадкой")}</div><h2>{countries.join(" + ")||query.destName}</h2>
+    {['outbound','main','return'].map(k=>k==='main'?<div key={k} className="fl-place"><strong>{query.destName}</strong><span>{r.roundTrip?r.resortNights+" "+plural(r.resortNights,"ночь","ночи","ночей"):"Пункт назначения"}</span></div>:r[k]?.stopover?<div className={"fl-place"+(cityVisit(r[k].stopover)?" fl-visit":"")} key={k}><span>{r[k].stopover.city} · {k==="return"?"обратно":"туда"}<small>{cityVisit(r[k].stopover)?"На город до "+hm(r[k].stopover.daylight):"Пересадка"}</small></span><strong>{hm(r[k].stopover.waitMin)}</strong></div>:null)}
     <div className="fl-rule"/>{price}<PriceGap r={r}/>
     <small>{r.strategy==="nested"?"Два билета туда-обратно":r.strategy==="outer"?"Туда-обратно до остановки + 2 билета":r.strategy==="inner"?"Туда-обратно до курорта + 2 билета":links+" "+plural(links,"покупка","покупки","покупок")} · самостоятельные пересадки</small>
     {stops.some(s=>s.unknown||s.change)&&<small className="fl-warn">{stops.some(s=>s.change)?"Смена аэропорта":"Уточните аэропорты стыковки"}</small>}
@@ -3437,7 +3435,7 @@ function FareCompare({rows,query,onOpen,demo=false}){
      ["outbound","return"].filter(k=>k==="outbound"||r.roundTrip).map(k=>{
       const s=r[k]?.stopover;
       return <div key={k}>{k==="outbound"?"Туда":"Обратно"} · {s?s.city+" · "+hm(s.waitMin):"прямой рейс"}
-       {s&&<small>{s.change?"Смена аэропорта · ":s.unknown?"Аэропорт нужно уточнить · ":""}{s.daylight>=180?"На город до "+hm(s.daylight):"Транзит"}</small>}</div>
+       {s&&<small>{s.change?"Смена аэропорта · ":s.unknown?"Аэропорт нужно уточнить · ":""}{cityVisit(s)?"На город до "+hm(s.daylight):"Транзит"}</small>}</div>
      })}
     {gap>0&&<div className="fc-gain">На {rub(gap)} дешевле самого быстрого{delay>0?" · дольше на "+hm(delay):""}</div>}
     {r===fast&&r.total>cheap[0].total&&<div className="fc-gain">Экономите {hm(cheap[0].durationMin-r.durationMin)} за {rub(r.total-cheap[0].total)}</div>}
@@ -3480,16 +3478,23 @@ function Results({query,form,onShift,routes,loading,error,onRetry,onBack,onEdit,
  const active=["single","airport","day","direct","max","avoid"].filter(k=>prefs[k]).length;
  const clear=()=>patch({single:false,airport:false,day:false,direct:false,max:0,avoid:""});
  const ranges=[-3,-2,-1,0,1,2,3].map(n=>[n,shiftSearch(form,n)]).filter(x=>x[1]);
- const cheapest=Math.min(...tickets.map(r=>r.total));
+ const cheapest=Math.min(...tickets.filter(r=>!incompleteFare(r)).map(r=>r.total));
+ const tripMin=Math.min(...plans.map(r=>r.total));
+ const saving=active||explore.pending||explore.partial||explore.stale?0:fareGap(offers?.direct||[],plans,query.children);
  return <main className="fl">
   <header className="fl-heading"><button aria-label="Назад" onClick={onBack}><Icon d={I.chevL} color="currentColor"/></button><div><h1>{query.origin} → {query.destName}</h1><small>{query.datesLabel} · {query.adults||1} взр.{query.children?.length?" · "+query.children.length+" дет.":""}</small></div><button onClick={onEdit}>Изменить</button></header>
   <div className="fl-scroll fl-dates" ref={dateRef}>{ranges.map(([n,f])=>{
    const price=n?explore.dates?.[n]:cheapest;
    return <button key={n} aria-pressed={!n} onClick={()=>n&&onShift(f)}>{flightLabel(localDay(f.dep))}{f.round?" – "+flightLabel(localDay(f.ret)):""}<b>{isFinite(price)&&price>0?rub(price):n?"Проверить":"Выбрано"}</b></button>
   })}</div>
-  <div className="fl-tabs">{["Билеты","Путешествия"].map((name,i)=><button key={name} aria-pressed={trips===!!i} onClick={()=>patch({trips:!!i,sort:"best",single:false,direct:false,avoid:""})}>{name} <span>{i?plans.length:tickets.length}</span></button>)}</div>
+  <div className="fl-tabs">{["Билеты","Путешествия"].map((name,i)=>{
+    const price=i?tripMin:cheapest;
+    return <button key={name} aria-pressed={trips===!!i} onClick={()=>patch({trips:!!i,sort:"best",single:false,direct:false,avoid:""})}>
+      <span>{name} <em>{i?plans.length:tickets.length}</em></span>
+      <small className={i&&saving?"fl-saving":""}>{i&&saving?"−"+rub(saving)+" от прямого":Number.isFinite(price)?active?"Все варианты":"от "+rub(price):explore.pending?"Ищем…":"Нет вариантов"}</small>
+    </button>
+  })}</div>
   {explore.pending>0&&<div className="fl-status" role="status"><i/>Проверяем рейсы · осталось {explore.pending}</div>}
-  {smart&&!trips&&plans.length>0&&<button className="fl-via" onClick={()=>patch({trips:true,sort:"best",single:false,direct:false})}>Маршруты с остановкой · от {rub(Math.min(...plans.map(r=>r.total)))} →</button>}
   {trips&&(form.via||form.returnVia||form.sameHub)&&<button className="fl-via" onClick={onEdit}>{[form.via&&"Туда через "+form.via.hub,form.returnVia&&"Обратно через "+form.returnVia.hub,form.sameHub&&"Один город пересадки"].filter(Boolean).join(" · ")} ›</button>}
   {!!explore.checked?.length&&<small>Проверены города · {explore.checked.map(flightHubName).join(", ")}</small>}
   <div className="fl-scroll fl-chips"><button onClick={()=>show(true)}>☷ Фильтры{active?" · "+active:""}</button>
@@ -3568,12 +3573,11 @@ function AirlineLogo({ code }) {
   </div>;
 }
 function Detail({r,query,onBack,onEdit,liked,onLike,onShare,goHotels,onTakeTrip,inTrip,takeLabel}){
- const [book,showBook]=useState(false),[extras,change]=useState({});
- const sum=Object.values(extras).reduce((n,v)=>n+(Number(v)||0),0);
+ const [book,showBook]=useState(false);
  const links=(r.bookingLinks?.length?r.bookingLinks:(r.segments||[]).filter(s=>s.deepLink).map(s=>({...s,url:s.deepLink}))).filter(l=>/^https:\/\/(?:www\.)?aviasales\.(?:ru|com)\//i.test(l.url));
  const places=stopsOf(r);
  const hotel=places.some(x=>x.nights);
- const charge=r.total+sum;
+
  return <main className="fl fl-detail">
   <header className="fl-heading"><button onClick={onBack} aria-label="Назад"><Icon d={I.chevL} color="currentColor"/></button><div><h1>{query.origin} → {query.destName}</h1><small>{query.datesLabel}</small></div><button onClick={onEdit}>Изменить</button></header>
   <article className="fl-card">
@@ -3592,15 +3596,20 @@ function Detail({r,query,onBack,onEdit,liked,onLike,onShare,goHotels,onTakeTrip,
    return <section className="fl-card fl-content" key={String(back)}>
     <div className="fl-between"><h2>{back?"Обратно":"Туда"}</h2><span>{dur>0?hm(dur)+" в пути":""}</span></div>
     {legs.map((s,i)=>{
-      const prev=legs[i-1],wait=s.connectMin||stop?.waitMin,hub=stop?.hubCode||s.fromCode;
+      const prev=legs[i-1],wait=s.connectMin||(i===1?stop?.waitMin:null),hub=(i===1&&stop?.hubCode)||s.fromCode;
       const first=s.fromName&&s.fromName!==s.fromCode?s.fromName:flightHubName(s.fromCode);
       const last=s.toName&&s.toName!==s.toCode?s.toName:flightHubName(s.toCode);
       const local=stop&&i===1?stop:null;
       return <React.Fragment key={i}>
-       {!!prev&&<aside className="fl-halt">
-        <FlightArt code={hub}/><small>{back?"Обратно":"Туда"} · {local?.country||"Пересадка"}</small>
-        <h2>{local?.city||flightHubName(hub)}</h2><strong>{wait?hm(wait):"Уточните время"}{local?.nights?" · "+local.nights+" "+plural(local.nights,"ночь","ночи","ночей"):""}</strong>
-        {(local?.change||local?.unknown||prev.toCode!==s.fromCode)&&<p className="fl-warn">{local?.unknown?"Аэропорты не подтверждены. Возможен переезд.":"Смена аэропорта · "+prev.toCode+" → "+s.fromCode}</p>}
+       {!!prev&&!cityVisit(local)&&<div className="fl-connect">
+        Пересадка · {wait?hm(wait):"время уточняется"}
+        {local?.unknown?<small className="fl-warn">Уточните аэропорты пересадки</small>:prev.toCode!==s.fromCode?<small className="fl-warn">Смена аэропорта · {prev.toCode} → {s.fromCode}</small>:null}
+        {!!local?.night&&<small>Ожидание ночью</small>}
+       </div>}
+       {!!prev&&cityVisit(local)&&<aside className="fl-halt">
+        <FlightArt code={hub}/><small>Стоповер · {local.country}</small>
+        <h2>{local.city}</h2><strong>До {hm(local.daylight)} на город</strong>
+        <small>Между рейсами {hm(wait)}</small>
         {local&&<details><summary>Время в городе и прогулка</summary>
           <p>{local.daylight>0?"Около "+hm(local.daylight)+" на город с 08:00 до 21:00. Вычли по 3 ч с каждой стороны на аэропорт и дорогу.":"Лучше остаться в аэропорту."}</p>
           {wait>=720&&cities[hub]?.[2]&&<p>Идеи для прогулки · {cities[hub][2]}</p>}
@@ -3620,12 +3629,6 @@ function Detail({r,query,onBack,onEdit,liked,onLike,onShare,goHotels,onTakeTrip,
     })}
    </section>
   })}
-  <details className="fl-card fl-content"><summary>Дополнительные расходы</summary><div className="fl-extra">
-   <small>Введите свои оценки в рублях за всех пассажиров. Эти суммы не входят в цену билетов.</small>
-   {["Багаж","Трансферы","Ночёвки"].map(k=><label key={k}>{k}<input type="text" placeholder="0 ₽" inputMode="numeric" value={extras[k]||""} onChange={e=>change({...extras,[k]:e.target.value.replace(/[^0-9]/g,"").slice(0,7)})}/></label>)}
-   <strong>С расходами · {rub(charge)}</strong>
-   {r.baseTotal>0&&<small>Обычный перелёт без доплат · {rub(r.baseTotal)}</small>}
-  </div></details>
   <button className="fl-via" onClick={()=>goHotels(null)}>{hotel?"Жильё и скидки на отели":"Подобрать отель"} →</button>
   <div className="fl-dock">
    <button className="fl-primary" onClick={()=>showBook(true)}>К билетам · {rub(r.total)}</button>
@@ -3759,8 +3762,11 @@ function Profile({ name, onTraveler, onEditName, onOpenDocs, setToast, notifyPre
    <div><h1>{name}</h1><button type="button" className="account-link" onClick={onEditName}>Изменить имя</button></div>
   </header>
   <button type="button" className="account-defaults" onClick={()=>show("defaults")}>
-   <span>Настройки поездок<small>Город вылета · валюта бюджета</small><b>{airport?.city||profile.homeCity||"Выбрать город"} · {profile.defaultCurrency||"EUR"}</b></span>
-   <img alt="" src={atlasArt("plane")}/><Icon d={I.chevR} color="#beeaff" size={17}/>
+   <span className="account-title">Настройки поездок<Icon d={I.chevR} color="#beeaff" size={18}/></span>
+   <span className="account-values">
+    <span><img src={atlasArt("jet")} alt=""/><span><small>Вылет из</small><b>{airport?.city||profile.homeCity||"Выбрать город"}</b></span></span>
+    <span><img src={journeyArt("budget")} alt=""/><span><small>Валюта</small><b>{profile.defaultCurrency||"EUR"}</b></span></span>
+   </span>
   </button>
   <h2>Документы и данные</h2>
   <section>
@@ -8167,7 +8173,7 @@ function SharePostcard({view,qr,url}){
   },[qr,view.img,view.title,view.dates,view.detail]);
   if(!file)return null;
   return <div className="jr-invite"><button onClick={async()=>{
-    try{await navigator.share({files:[file],text:"Присоединяйся к поездке · "+url})}
+    try{await navigator.share({files:[file],text:inviteMessage(view,url)})}
     catch(e){if(e.name!=="AbortError")setFailed(true)}
   }}>Поделиться открыткой</button>{failed&&<small>Здесь можно отправить только ссылку</small>}</div>
 }
@@ -8179,8 +8185,8 @@ function InviteCard({trip,url}){
     if(url)import("qrcode").then(m=>m.default.toDataURL(url,{width:360,margin:4})).then(data=>{if(active)setQR(data)}).catch(()=>{});
     return ()=>{active=false}
   },[url]);
-  return <><div className="jr-cover" style={v.style}><div><strong>{v.title}</strong><p>{v.detail}</p><small>{v.dates}</small></div><img alt="" src={v.img}/></div>
-    {qr&&<img className="jr-qr" alt="QR-код приглашения" src={qr}/>}{url&&qr&&<SharePostcard key={qr} view={v} qr={qr} url={url}/>}</>
+  return <><div className="jr-cover" style={v.style}><div><span className="invite-brand"><img alt="" src={atlasArt("tw")}/>TripWiseAI</span><strong>{v.title}</strong><p>{v.detail}</p><small>{v.dates}</small></div><img alt="" src={v.img}/></div>
+    {url&&qr&&<details className="invite-qr"><summary>QR-код и открытка</summary><img className="jr-qr" alt="QR-код приглашения" src={qr}/><SharePostcard key={qr} view={v} qr={qr} url={url}/></details>}</>
 }
 
 
@@ -9003,7 +9009,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 	const shareInvite = async () => {
 		if (!inviteUrl) return;
     const v=journeyView(t);
-    const text=["Присоединяйся к поездке ✈️", [v.title,v.detail].filter(Boolean).join(" · "), v.dates,"","Открой приглашение в TripWiseAI и подтверди участие."].join("\n");
+    const text=inviteMessage(v);
 		const tg = typeof window !== "undefined" && window.Telegram && window.Telegram.WebApp;
 		const url = `https://t.me/share/url?url=${encodeURIComponent(inviteUrl)}&text=${encodeURIComponent(text)}`;
 		try {
@@ -11276,12 +11282,16 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 
     {inviteOpen && <Overlay journey onClose={()=>setInviteOpen(false)}>
       <SheetHead art="friends" title="Пригласить в поездку" onClose={()=>setInviteOpen(false)}/>
-      <InviteCard trip={t} url={inviteUrl}/>
+      <InviteCard key={inviteUrl} trip={t} url={inviteUrl}/>
       {inviteUrl?<div className="jr-invite">
-        <p>По ссылке или QR-коду можно вступить в поездку. Делитесь только с теми, кого приглашаете.</p>
         <button className="jr-primary" onClick={shareInvite}>Отправить в Telegram</button>
-        <button onClick={copyInvite}>Скопировать ссылку</button>
-        <input readOnly value={inviteUrl} onFocus={e=>e.target.select()} aria-label="Ссылка-приглашение"/>
+        {typeof navigator!=="undefined"&&navigator.share&&<button onClick={async()=>{
+          try{await navigator.share({text:inviteMessage(journeyView(t),inviteUrl)})}
+          catch(e){if(e.name!=="AbortError")setToast("Скопируйте приглашение ниже")}
+        }}>Поделиться через другие приложения</button>}
+        <button onClick={async()=>{try{await navigator.clipboard.writeText(inviteMessage(journeyView(t),inviteUrl));setToast("Приглашение скопировано")}catch{setToast("Скопируйте ссылку ниже")}}}>Скопировать приглашение</button>
+        <details><summary>Только ссылка</summary><input readOnly value={inviteUrl} onFocus={e=>e.target.select()} aria-label="Ссылка-приглашение"/><button onClick={copyInvite}>Скопировать ссылку</button></details>
+        <p>По ссылке можно вступить в поездку. Делитесь ей только с приглашёнными.</p>
       </div>:<div className="jr-invite">{inviteError||"Создаём ссылку…"}{inviteError&&<button onClick={invite}>Повторить</button>}</div>}
     </Overlay>}
 

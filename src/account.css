@@ -32,3 +32,13 @@
 .account button:active,.account-edit button:active{filter:brightness(1.23)}
 @media(max-width:360px){.account button.account-row{padding:12px 10px;gap:9px}.account-row img{width:36px}.account-tabs button{font-size:13px}}
 .account-edit button:disabled{opacity:.55;cursor:default}
+
+.account button.account-defaults{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;padding:16px;background:linear-gradient(110deg,#143f63,#095669);box-shadow:inset 0 0 0 1px #8cd9ec45}
+.account .account-title,.account .account-values>span{display:flex;align-items:center;gap:8px}
+.account .account-title{justify-content:space-between;font:800 18px/1.3 Manrope,sans-serif}
+.account .account-values{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);border-top:1px solid #bbf7ff33;padding-top:13px}
+.account .account-values>span:first-child{padding-right:7px}
+.account .account-values>span+span{border-left:1px solid #bbf7ff33;padding-left:10px}
+.account .account-values img{width:clamp(29px,9vw,44px)}
+.account .account-defaults .account-values small{margin:0;font-size:12px}
+.account .account-values b{font:650 15px/1.2 'Golos Text',sans-serif;color:white;margin-top:3px}

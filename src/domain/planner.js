@@ -1,3 +1,4 @@
+import {cityVisit} from "./flight-display.js";
 // Pilot corridors. Entries are search candidates, never inferred stops on a fare.
 export const cities={
  PEK:['Пекин','Китай','Запретный город · парк Цзиншань'],
@@ -88,7 +89,7 @@ function singles(feed,rev,connect){
  // Keep useful city visits even when the cheapest connections all have little daylight.
  const price=(a,b)=>a.total-b.total||a.stop.waitMin-b.stop.waitMin;
  rows.sort(price);
- return [...new Set([...rows.slice(0,10),...rows.filter(x=>x.stop.daylight>=180).slice(0,5),
+ return [...new Set([...rows.slice(0,10),...rows.filter(x=>cityVisit(x.stop)).slice(0,5),
   ...rows.sort((a,b)=>a.stop.waitMin-b.stop.waitMin||price(a,b)).slice(0,4),
   ...rows.sort((a,b)=>b.stop.daylight-a.stop.daylight||price(a,b)).slice(0,3)])];
 }
@@ -132,7 +133,7 @@ export function assemble(form,base,feeds,independent=[]){
   const stops=[out,back].filter(Boolean);
   if(stops.some(s=>s.change&&s.waitMin<1080||s.night>=240&&s.daylight<180))return;
   const rank=total+Math.max(1,form.adults||1)*(durationMin*6+stops.reduce((v,s)=>v+(s.change?4500:s.unknown?1200:0),0));
-  const bucket=key+":"+stops.map(s=>s.daylight>=180?"visit":"transit").join("-");
+  const bucket=key+":"+stops.map(s=>cityVisit(s)?"visit":"transit").join("-");
   const better=result.get(bucket);
   if(better&&better.rank<=rank&&result.get(bucket+":price")?.total<=total)return;
   const segments=legs.map((s,i)=>({...s,direction:i<split?'outbound':'return',ticket:indices[i][0]+1,
@@ -210,7 +211,7 @@ export function selectOffers(form,base,plans){
  const score=r=>r.total+adults*(r.durationMin*6+stops(r).length*1800);
  const tickets=winners([...direct,...value]).sort((a,b)=>score(a)-score(b));
  const explicit=form.via||form.round&&form.returnVia||form.sameHub&&form.round||form.stay&&form.stay!=="any";
- const trips=viable.filter(r=>(explicit||stops(r).some(s=>s.daylight>=180))&&
+ const trips=viable.filter(r=>(explicit||stops(r).some(cityVisit))&&
    (explicit||r.total<=best*1.15)&&stops(r).every(s=>!s.change||s.daylight>=360));
  return {tickets,trips,direct};
 }
