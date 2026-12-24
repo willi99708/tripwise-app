@@ -1,4 +1,4 @@
-import {cityVisit} from "./flight-display.js";
+import {cityVisit,stopKind} from "./flight-display.js";
 // Pilot corridors. Entries are search candidates, never inferred stops on a fare.
 export const cities={
  PEK:['Пекин','Китай','Запретный город · парк Цзиншань'],
@@ -133,7 +133,7 @@ export function assemble(form,base,feeds,independent=[]){
   const stops=[out,back].filter(Boolean);
   if(stops.some(s=>s.change&&s.waitMin<1080||s.night>=240&&s.daylight<180))return;
   const rank=total+Math.max(1,form.adults||1)*(durationMin*6+stops.reduce((v,s)=>v+(s.change?4500:s.unknown?1200:0),0));
-  const bucket=key+":"+stops.map(s=>cityVisit(s)?"visit":"transit").join("-");
+  const bucket=key+":"+stops.map(stopKind).join("-");
   const better=result.get(bucket);
   if(better&&better.rank<=rank&&result.get(bucket+":price")?.total<=total)return;
   const segments=legs.map((s,i)=>({...s,direction:i<split?'outbound':'return',ticket:indices[i][0]+1,

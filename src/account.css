@@ -5,16 +5,13 @@
 .account h1,.account h2{font:800 clamp(24px,7vw,30px)/1.18 Manrope,sans-serif;letter-spacing:-.6px}
 .account h2{font-size:20px;margin:23px 0 11px}
 .account button.account-link{display:block;padding:0;border:0;background:none;font-weight:550;color:#8fe5ff;text-align:left}
-.account button:is(.account-row,.account-defaults){display:flex;gap:12px;align-items:center;text-align:left;width:100%;border:0;background:none;color:inherit;padding:14px;font-size:16px;font-weight:600;border-radius:0}
-.account button.account-defaults{background:linear-gradient(115deg,#09385f,#006471);box-shadow:inset 0 0 0 1px #77e6ff42;border-radius:21px;padding:18px 15px;font-size:18px;gap:7px}
-.account-defaults b{display:block;color:#8ff6df;margin-top:9px;font-size:16px}
-.account :is(.account-row,.account-defaults)>span{flex:1;min-width:0}
-.account :is(.account-row,.account-defaults,.account-picker) small{display:block;font-size:14px;font-weight:420;color:#c6dced;margin-top:3px}
+.account button.account-row{display:flex;gap:12px;align-items:center;text-align:left;width:100%;border:0;background:none;color:inherit;padding:14px;font-size:16px;font-weight:600;border-radius:0}
+.account .account-row>span{flex:1;min-width:0}
+.account :is(.account-row,.account-picker) small{display:block;font-size:14px;font-weight:420;color:#c6dced;margin-top:3px}
 .account .account-row small.attention,.account-edit [role=alert]{color:#ffdb91}
 .account>section{background:#0b2946;border:1px solid #31506a;border-radius:20px;overflow:hidden}
 .account button.account-row+.account-row{border-top:1px solid #264762}
-.account-row img,.account-defaults img{width:42px;aspect-ratio:1;object-fit:contain;flex:none}
-.account-defaults img{width:clamp(46px,16vw,74px)}
+.account-row img{width:42px;aspect-ratio:1;object-fit:contain;flex:none}
 .account>footer{text-align:center;padding:21px;color:#91acc4;font-size:13px}
 .account-edit,.account-edit label{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;color:#ebf5ff}
 .account-edit label{gap:6px;font-weight:550}
@@ -33,12 +30,7 @@
 @media(max-width:360px){.account button.account-row{padding:12px 10px;gap:9px}.account-row img{width:36px}.account-tabs button{font-size:13px}}
 .account-edit button:disabled{opacity:.55;cursor:default}
 
-.account button.account-defaults{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;padding:16px;background:linear-gradient(110deg,#143f63,#095669);box-shadow:inset 0 0 0 1px #8cd9ec45}
-.account .account-title,.account .account-values>span{display:flex;align-items:center;gap:8px}
-.account .account-title{justify-content:space-between;font:800 18px/1.3 Manrope,sans-serif}
-.account .account-values{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);border-top:1px solid #bbf7ff33;padding-top:13px}
-.account .account-values>span:first-child{padding-right:7px}
-.account .account-values>span+span{border-left:1px solid #bbf7ff33;padding-left:10px}
-.account .account-values img{width:clamp(29px,9vw,44px)}
-.account .account-defaults .account-values small{margin:0;font-size:12px}
-.account .account-values b{font:650 15px/1.2 'Golos Text',sans-serif;color:white;margin-top:3px}
+.account>header+h2{margin-top:8px}
+.account .account-values .account-row>span{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;row-gap:2px}
+.account .account-values small{margin:0;color:#a7e8ff;font-weight:550;font-size:15px}
+.account .account-values img{width:36px}

@@ -1,4 +1,4 @@
-import {cityVisit,fareGap,inviteMessage} from "./domain/flight-display.js";
+import {stopKind,stopNights,cityVisit,fareGap,inviteMessage} from "./domain/flight-display.js";
 import { documentChecked, orderedChecks, recommendedCheck, checkSummary } from "./domain/preparation.js";
 import { readinessGroups } from "./domain/readiness.js";
 import "./account.css";
@@ -3194,7 +3194,7 @@ function SearchGoals({value,onChange}) {
   </div>;
 }
 
-const atlasArt = name => "/graphics/atlas/"+name+".webp";
+const atlasArt = name => name==="phuket"?journeyArt("phuket-isle"):name==="bangkok"?journeyArt("bangkok-isle"):"/graphics/atlas/"+name+".webp";
 function HomeTrip({trip,phase,onOpenTrip,today=tripClock(trip).today}) {
   const {title,detail}=homePlace(trip,AIRPORTS,MONTHS_S);
   const cover=coverKey(trip);
@@ -3320,7 +3320,7 @@ function FlightArt({code}){
  const c=({SGN:'HAN',CXR:'HAN',OSA:'KIX',SEL:'ICN',BJS:'PEK',SHA:'PVG'})[code]||code;
  const i=[...east,...west].indexOf(c);
  if(i>=0)return <span className="fl-art" aria-hidden="true" style={{backgroundImage:'url('+atlasArt(i<9?'east':'west')+')',backgroundPosition:(i%3)*50+'% '+(Math.floor(i/3)%3)*50+'%'}}/>;
- if(c==="HKT")return <img className="fl-art" alt="" src={journeyArt("phuket-isle")}/>;
+
  const key=coverKey({dc:c});
  return <img className="fl-art" alt="" src={c==="HKG"?journeyArt("hongkong"):key==="journey"?journeyArt("mountain"):atlasArt(key)}/>;
 }
@@ -3372,33 +3372,46 @@ function FlightHeart({onLike,liked,r}){
  return <button className="fl-heart" aria-label={liked?"Убрать из сохранённых":"Сохранить маршрут"} aria-pressed={!!liked} onClick={()=>onLike(r)}><Icon d={I.heart} color={liked?"#ff9fbc":"#d9eafa"}/></button>
 }
 function FlightScene({r,query}){
- const visit=s=>cityVisit(s)?s:null;
+ const visit=s=>s&&stopKind(s)!=="transit"?s:null;
  const out=visit(r.outbound?.stopover),back=visit(r.return?.stopover);
  const codes=[out?.hubCode,query.destCode,back?.hubCode].filter((x,i,all)=>x&&all.indexOf(x)===i);
 
- return <div className="fl-scene">{codes.length>1&&<><svg viewBox="0 0 320 90" aria-hidden="true"><path d="M67 52 Q160 -14 253 52" fill="none" stroke="#ffe2a0" strokeWidth="1.6" strokeDasharray="3 5" strokeLinecap="round"/></svg><img alt="" src={atlasArt('jet')}/></>}{codes.map(c=><FlightArt key={c} code={c}/>)}</div>
+ return <div className="fl-scene">{codes.length>1&&<><svg viewBox="0 0 320 90" aria-hidden="true"><path d="M67 52 Q160 -14 253 52" fill="none" stroke="#ffe2a0" strokeWidth="1.6" strokeDasharray="3 5" strokeLinecap="round"/></svg><img alt="" src={atlasArt('jet')}/></>}{codes.map(c=><span className="fl-landmark" key={c}>
+   <FlightArt code={c}/><span>{c===query.destCode?query.destName:c===out?.hubCode?out.city:back?.city}</span>
+  </span>)}</div>
 }
 function PriceGap({r}){
  if(!r.baseTotal)return null;
  return <small className={r.savings>0?"fl-green":""}>{r.savings===0?"Как прямой перелёт":rub(Math.abs(r.savings))+(r.savings>0?" дешевле":" дороже")+" прямого перелёта"} · только билеты</small>
 }
+const nightCount=n=>n===0?"без ночёвки":n+" "+plural(n,"ночь","ночи","ночей");
+function StopSummary({stop:s,direction}){
+ if(!s)return null;
+ const kind=stopKind(s),n=stopNights(s);
+ const idea=s.hubCode==="BKK"?"Прогулка у Ват-Аруна на берегу Чаупхраи":cities[s.hubCode]?.[2]?.split(" · ")[0];
+ return <div className={"fl-stop-row "+kind}>
+  <span>{direction}</span><div><strong>{s.city}{n?" · "+nightCount(n):""}</strong>
+  {kind==="visit"?<><small>До {hm(s.daylight)} на город</small>{idea&&<small>{idea}</small>}</>:kind==="stay"?<small>Долгая остановка{n?" · планируйте ночлег":""}</small>:<small>Пересадка</small>}</div>
+  <span>{hm(s.waitMin)}</span>
+ </div>
+}
 function RouteCard({query,r,onOpen,liked,onLike,badge,compact=false}){
  const adventure=!!r.strategy&&!compact;
  const stops=stopsOf(r);
- const visits=stops.filter(cityVisit);
- const countries=[...new Set([...visits.map(x=>x.country),query.destCountry].filter(Boolean))];
+ const arrival=r.outbound?.segments?.at(-1)?.arriveISO;
+ const departure=r.return?.segments?.[0]?.departISO;
  const links=r.bookingLinks?.length||1;
  const price=<div className="fl-price"><b>{rub(r.total)}</b><small>{moneyLabel(query)}</small></div>;
  return <article className={"fl-card"+(adventure?" fl-trip":"")}>
   <FlightHeart {...{r,onLike,liked}}/>
   <button className="fl-body" onClick={()=>onOpen(r)}>
    {adventure?<><FlightScene {...{r,query}}/><div className="fl-content">
-    <div className="fl-tag">{badge||(visits.length?"С остановкой":"С пересадкой")}</div><h2>{countries.join(" + ")||query.destName}</h2>
-    {['outbound','main','return'].map(k=>k==='main'?<div key={k} className="fl-place"><strong>{query.destName}</strong><span>{r.roundTrip?r.resortNights+" "+plural(r.resortNights,"ночь","ночи","ночей"):"Пункт назначения"}</span></div>:r[k]?.stopover?<div className={"fl-place"+(cityVisit(r[k].stopover)?" fl-visit":"")} key={k}><span>{r[k].stopover.city} · {k==="return"?"обратно":"туда"}<small>{cityVisit(r[k].stopover)?"На город до "+hm(r[k].stopover.daylight):"Пересадка"}</small></span><strong>{hm(r[k].stopover.waitMin)}</strong></div>:null)}
+    <h2>{query.destName}{r.roundTrip&&Number.isInteger(r.resortNights)?" · "+nightCount(r.resortNights):""}</h2>
+    {arrival&&<small className="fl-stay-dates">{flightLabel(arrival)}{departure?" — "+flightLabel(departure):""}{badge?" · "+badge:""}</small>}
+    <StopSummary stop={r.outbound?.stopover} direction="Туда"/>
+    <StopSummary stop={r.return?.stopover} direction="Обратно"/>
     <div className="fl-rule"/>{price}<PriceGap r={r}/>
-    <small>{r.strategy==="nested"?"Два билета туда-обратно":r.strategy==="outer"?"Туда-обратно до остановки + 2 билета":r.strategy==="inner"?"Туда-обратно до курорта + 2 билета":links+" "+plural(links,"покупка","покупки","покупок")} · самостоятельные пересадки</small>
-    {stops.some(s=>s.unknown||s.change)&&<small className="fl-warn">{stops.some(s=>s.change)?"Смена аэропорта":"Уточните аэропорты стыковки"}</small>}
-    {r.roundTrip&&<small>Дома {flightLabel(r.endDate)}</small>}
+    <small className="fl-risk">{stops.length===1?"Самостоятельная пересадка":"Самостоятельные пересадки"}{stops.some(s=>s.change)?" · смена аэропорта":""}</small>
     <div className="fl-link">Посмотреть маршрут <Icon d={I.arrow} color="currentColor"/></div>
    </div></>:<div className="fl-content">
      {price}<div className="fl-carriers">{[...new Set(r.segments.map(s=>s.airline).filter(Boolean))].join(" · ")}{badge&&<span className="fl-tag">{badge}</span>}</div>
@@ -3435,7 +3448,7 @@ function FareCompare({rows,query,onOpen,demo=false}){
      ["outbound","return"].filter(k=>k==="outbound"||r.roundTrip).map(k=>{
       const s=r[k]?.stopover;
       return <div key={k}>{k==="outbound"?"Туда":"Обратно"} · {s?s.city+" · "+hm(s.waitMin):"прямой рейс"}
-       {s&&<small>{s.change?"Смена аэропорта · ":s.unknown?"Аэропорт нужно уточнить · ":""}{cityVisit(s)?"На город до "+hm(s.daylight):"Транзит"}</small>}</div>
+       {s&&<small>{s.change?"Смена аэропорта · ":s.unknown?"Аэропорт нужно уточнить · ":""}{cityVisit(s)?"На город до "+hm(s.daylight):stopKind(s)==="stay"?"Долгая остановка":"Транзит"}</small>}</div>
      })}
     {gap>0&&<div className="fc-gain">На {rub(gap)} дешевле самого быстрого{delay>0?" · дольше на "+hm(delay):""}</div>}
     {r===fast&&r.total>cheap[0].total&&<div className="fc-gain">Экономите {hm(cheap[0].durationMin-r.durationMin)} за {rub(r.total-cheap[0].total)}</div>}
@@ -3585,6 +3598,8 @@ function Detail({r,query,onBack,onEdit,liked,onLike,onShare,goHotels,onTakeTrip,
     <div className="fl-content">
      <div className="fl-between"><div className="fl-price"><b>{rub(r.total)}</b><small>{moneyLabel(query)}</small></div><button aria-label="Поделиться" onClick={()=>onShare(r)}><Icon d={I.share} color="currentColor"/></button><FlightHeart {...{r,onLike,liked}}/></div>
      <PriceGap r={r}/>
+     {r.strategy&&r.roundTrip&&r.endDate&&<small>Возвращение домой · {flightLabel(r.endDate)}</small>}
+     {r.strategy==="nested"&&<small>Два билета туда-обратно</small>}
      {r.selfTransfer&&<p className="fl-warn">Самостоятельные пересадки · {links.length} {plural(links.length,"покупка","покупки","покупок")}. При задержке рейса следующий билет можно потерять.</p>}
      <small>{query.priceNotice||"Цены из прошлых поисков. Наличие уточняйте у продавца."}</small>
     </div>
@@ -3601,18 +3616,24 @@ function Detail({r,query,onBack,onEdit,liked,onLike,onShare,goHotels,onTakeTrip,
       const last=s.toName&&s.toName!==s.toCode?s.toName:flightHubName(s.toCode);
       const local=stop&&i===1?stop:null;
       return <React.Fragment key={i}>
-       {!!prev&&!cityVisit(local)&&<div className="fl-connect">
+       {!!prev&&(!local||stopKind(local)==="transit")&&<div className="fl-connect">
         Пересадка · {wait?hm(wait):"время уточняется"}
         {local?.unknown?<small className="fl-warn">Уточните аэропорты пересадки</small>:prev.toCode!==s.fromCode?<small className="fl-warn">Смена аэропорта · {prev.toCode} → {s.fromCode}</small>:null}
         {!!local?.night&&<small>Ожидание ночью</small>}
        </div>}
+       {!!prev&&stopKind(local)==="stay"&&<aside className="fl-halt">
+        <FlightArt code={hub}/><small>Долгая остановка</small>
+        <h2>{local.city}</h2><strong>{hm(wait)}{stopNights(local)?" · "+nightCount(local.nights):""}</strong>
+        <small className="fl-warn">{local.change?"Смена аэропорта · "+prev.toCode+" → "+s.fromCode:local.unknown?"Уточните аэропорты пересадки":"Проверьте время для выхода в город"}</small>
+        <small>Проверьте условия въезда и ночлег до покупки.</small>
+       </aside>}
        {!!prev&&cityVisit(local)&&<aside className="fl-halt">
         <FlightArt code={hub}/><small>Стоповер · {local.country}</small>
         <h2>{local.city}</h2><strong>До {hm(local.daylight)} на город</strong>
-        <small>Между рейсами {hm(wait)}</small>
+        <small>Между рейсами {hm(wait)}{stopNights(local)?" · "+nightCount(local.nights):""}</small>
         {local&&<details><summary>Время в городе и прогулка</summary>
           <p>{local.daylight>0?"Около "+hm(local.daylight)+" на город с 08:00 до 21:00. Вычли по 3 ч с каждой стороны на аэропорт и дорогу.":"Лучше остаться в аэропорту."}</p>
-          {wait>=720&&cities[hub]?.[2]&&<p>Идеи для прогулки · {cities[hub][2]}</p>}
+          {cities[hub]?.[2]&&<p>Идеи для прогулки · {cities[hub][2]}</p>}
           <p>Перед выходом проверьте условия въезда по своему паспорту, багаж и время обратной дороги.</p>
           {!!local.nights&&<button className="fl-via" onClick={()=>goHotels(null)}>Подобрать жильё →</button>}
         </details>}
@@ -3651,7 +3672,7 @@ function Detail({r,query,onBack,onEdit,liked,onLike,onShare,goHotels,onTakeTrip,
 }
 
 const profileSections={
- defaults:"Настройки поездок",passport:"Загранпаспорт",contacts:"Контакты и работа",
+ defaults:"Город и страна",currency:"Валюта бюджета",passport:"Загранпаспорт",contacts:"Контакты и работа",
  notifications:"Уведомления",saved:"Сохранённые билеты",privacy:"Данные и хранение"
 };
 function ProfilePanel({section,profile,notifyPrefs,onNotifyChange,onProfileSave,onClose,setToast,saved,onOpenSaved}) {
@@ -3675,13 +3696,13 @@ function ProfilePanel({section,profile,notifyPrefs,onNotifyChange,onProfileSave,
     const r=await onNotifyChange(prefs);
     if(!r.ok)return fail(r.error);
    }else{
-    const keys=section==="defaults"?["homeAirport","homeCity","homeCountry","defaultCurrency"]:section==="passport"?["surname","given","dob","sex","nation","passport","pexp","birthPlace"]:["email","phone","homeAddr","occupation","employer"];
+    const keys=section==="defaults"?["homeAirport","homeCity","homeCountry"]:section==="currency"?["defaultCurrency"]:section==="passport"?["surname","given","dob","sex","nation","passport","pexp","birthPlace"]:["email","phone","homeAddr","occupation","employer"];
     const next={...profile};
     for(const k of keys)next[k]=String(values[k]||"").trim();
     if(section==="passport"){
      delete next.passportExpiry;delete next.birthDate;delete next.citizenship;
     }
-    if(section==="defaults")next.defaultCurrency=next.defaultCurrency||"EUR";
+    if(section==="currency")next.defaultCurrency=next.defaultCurrency||"EUR";
     const r=await onProfileSave(next);
     if(!r.ok)return fail("Не удалось сохранить на устройстве. Проверьте доступ к хранилищу.");
    }
@@ -3697,6 +3718,8 @@ function ProfilePanel({section,profile,notifyPrefs,onNotifyChange,onProfileSave,
     <button type="button" className="account-picker" onClick={()=>showAirport(true)}>Откуда летите<span>{origin?origin.city+" · "+origin.code:values.homeAirport||"Выбрать"} ›</span></button>
     {(origin||values.homeAirport)&&<button type="button" className="account-link" onClick={()=>update(p=>({...p,homeAirport:"",homeCity:""}))}>Сбросить город вылета</button>}
     {field("homeCountry","Страна проживания")}
+   </>}
+   {section==="currency"&&<>
     <label>Валюта бюджета<select value={values.defaultCurrency||"EUR"} onChange={e=>set("defaultCurrency",e.target.value)}>{[...new Set([...COST_CURRENCIES,values.defaultCurrency].filter(Boolean))].map(c=><option key={c}>{c}</option>)}</select></label>
    </>}
    {section==="passport"&&<>
@@ -3761,13 +3784,11 @@ function Profile({ name, onTraveler, onEditName, onOpenDocs, setToast, notifyPre
    <div className="account-avatar">{!photoFailed&&/^https:\/\//i.test(photo||"")?<img alt="" src={photo} referrerPolicy="no-referrer" onError={()=>hidePhoto(true)}/>:initials}</div>
    <div><h1>{name}</h1><button type="button" className="account-link" onClick={onEditName}>Изменить имя</button></div>
   </header>
-  <button type="button" className="account-defaults" onClick={()=>show("defaults")}>
-   <span className="account-title">Настройки поездок<Icon d={I.chevR} color="#beeaff" size={18}/></span>
-   <span className="account-values">
-    <span><img src={atlasArt("jet")} alt=""/><span><small>Вылет из</small><b>{airport?.city||profile.homeCity||"Выбрать город"}</b></span></span>
-    <span><img src={journeyArt("budget")} alt=""/><span><small>Валюта</small><b>{profile.defaultCurrency||"EUR"}</b></span></span>
-   </span>
-  </button>
+  <h2>Настройки поездок</h2>
+  <section className="account-values">
+   {row("Город вылета",airport?.city||profile.homeCity||"Выбрать город",atlasArt("jet"),()=>show("defaults"))}
+   {row("Валюта бюджета",profile.defaultCurrency||"EUR",journeyArt("budget"),()=>show("currency"))}
+  </section>
   <h2>Документы и данные</h2>
   <section>
    {row("Загранпаспорт",pass.text,atlasArt("tab-3"),()=>show("passport"),pass.warning)}
@@ -8208,7 +8229,7 @@ function journeyView(t){
   if(key==="journey") key=/гонконг|hong kong|hkg/i.test(source)?"hongkong":
     /индонез|indonesia/i.test(source)?"indonesia":/горы|альпы|лыжи|кавказ/i.test(source)?"mountain":
     /пляж|море|курорт/i.test(source)?"beach":"bag";
-  const img=key==="phuket"?journeyArt("phuket-isle"):["hongkong","indonesia","mountain","beach","bag"].includes(key)?journeyArt(key):atlasArt(key);
+  const img=["hongkong","indonesia","mountain","beach","bag"].includes(key)?journeyArt(key):atlasArt(key);
   const [a,b]=journeyTones[key] || ["#193961","#3b557a"];
   const nights=calendarGap(t.df,t.dt);
   const when=[...new Set([t.df,t.dt])].map(parseDay).filter(Boolean).map(x=>fmtShort(x)).join(" — ");

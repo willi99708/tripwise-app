@@ -29,7 +29,7 @@
  min-height:var(--heading-height);padding-block:0 6px;
 }
 .app-root :is(.docs-shell,.tw-benefits)>header:first-child{margin-bottom:12px}
-.app-root .account>header{min-height:var(--heading-height);margin-bottom:12px;padding-block:0 6px}
+.app-root .account>header{min-height:clamp(110px,29vw,132px);margin-bottom:0;padding-block:12px}
 @media(prefers-reduced-motion:no-preference){
  .prep-checks,.prep-next{animation:prep-enter .15s ease-out}
  @keyframes prep-enter{from{opacity:.68;transform:translateY(-3px)}to{opacity:1;transform:none}}

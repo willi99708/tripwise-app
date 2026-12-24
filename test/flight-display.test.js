@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {cityVisit,fareGap,inviteMessage} from '../src/domain/flight-display.js';
+import {stopKind,stopNights,cityVisit,fareGap,inviteMessage} from '../src/domain/flight-display.js';
 import {exampleFlights} from '../src/domain/example.js';
 test('allow a visit on the return without promoting outbound transit',()=>{
  const transit={waitMin:450,daylight:90};
@@ -20,4 +20,15 @@ test('share text has a single optional link after destination and dates',()=>{
  assert.equal(inviteMessage(view,url).split('\n').at(-1),url);
  assert.match(inviteMessage(view),/^✈️ Пхукет, Таиланд\n28 дек — 5 янв/);
  assert.equal(inviteMessage(view).includes('https:'),false);
+});
+test('keep overnight stays distinct from a walk or ordinary transfer',()=>{
+ const long={waitMin:2250,daylight:780,nights:2,unknown:true};
+ assert.equal(stopKind(long),'stay');
+ assert.equal(stopNights(long),2);
+ assert.equal(stopKind({...long,unknown:false}),'visit');
+ assert.equal(stopKind({...long,unknown:false,change:true}),'stay');
+ assert.equal(stopNights({waitMin:450,nights:1,daylight:90}),0);
+ assert.equal(stopKind({waitMin:710,daylight:350}),'visit');
+ assert.equal(stopKind(null),null);
+ assert.equal(stopNights(null),0);
 });
