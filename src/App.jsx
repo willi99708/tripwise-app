@@ -1,5 +1,3 @@
-import {compactNo,dayOf,flightPlan,legView,metro,ticketSum,ticketView} from "./domain/flight-plan.js";
-import "./route-banner.css";
 import {attachBackSwipe,lockWindow} from "./domain/navigation.js";
 import {flightCards,vehicleFor,vehicles,displayAmount,scanPass} from "./domain/trip-tools.js";
 import {stopKind,stopNights,cityVisit,fareGap,inviteMessage} from "./domain/flight-display.js";
@@ -7576,75 +7574,17 @@ const isDomesticTrip = (t) => {
 	const p = store.get("profile", {}) || {}, home = normCountry(p.homeCountry), dest = normCountry(t.destinationCountry || t.country);
 	return !!home && !!dest && home === dest;
 };
-const airportByCode = new Map(AIRPORTS.map(a=>[a.code,a]));
-function port(code){
- if(!code)return null;
- const known=airportByCode.get(code)||airportByCode.get(metro(code))||airportByCode.get(({BJS:"PEK",SHA:"PVG",TYO:"NRT"})[metro(code)]);
- if(known)return known;
- const pair=code==="IKA"?["Тегеран","Иран"]:cities[code];
- return pair?{city:pair[0],country:pair[1]}:null;
-}
-const airPlan=t=>flightPlan(t,sharedRouteSegments(t.route),port);
-const shortDay=d=>d?fmtShort(parseDay(d)):"";
-function ticketTotal(t){
- const list=budgetItems(t).filter(x=>["journey","manualFlights","route"].includes(x.kind)||x.raw?.routeExpense);
- const {totals}=ticketSum(list,x=>x);
- if(!totals.size)return "";
- const count=(t.flightJourneys||[]).length+(t.manualFlights||[]).length;
- return (list.some(x=>x.estimate)?"≈ ":count>list.length?"от ":"")+Array.from(totals,([c,v])=>money(v,c)).join(" + ");
-}
-function RouteBanner({plan,view}){
- const places=plan.visits;
- return <header className="felt-hero">
-   <h1>{view.title}</h1><p>{view.dates}</p>
-   <div className="felt-track" aria-label="Схема остановок">
-    {places.map((p,i)=><div key={p.id+i}>
-     {i>0&&<svg aria-hidden="true" viewBox="0 0 90 40"><path d="M0 36 Q45 -18 90 36" stroke="#ffe29d" strokeWidth="2.4" strokeDasharray="4 6" strokeLinecap="round" fill="none"/></svg>}
-     <FlightArt code={metro(p.code)}/><b>{p.city}</b><small>{shortDay(p.from)}{p.hint?"*":""}</small>
-    </div>)}
-   </div>
-   {places.some(p=>p.hint)&&<small>* Сверьте маршрут и даты с билетами</small>}
- </header>
-}
-function LegEditor({leg,save}){
- const [edit,set]=useState(false),[v,change]=useState({});
- const bind=(k,n)=>({value:v[k]||"",maxLength:n,onChange:e=>change({...v,[k]:e.target.value.toUpperCase()})});
- if(!edit)return <button type="button" className="leg-action" onClick={()=>{change({flightNumber:leg.flightNumber,date:dayOf(leg),fromCode:leg.fromCode,toCode:leg.toCode,visitKind:leg.visitKind||"",arriveLocalDate:ticketView(leg).arrival});set(true)}}>{leg.hint?"Сверить с билетом":"Изменить рейс и аэропорты"}</button>;
- const valid=(!v.arriveLocalDate||v.arriveLocalDate>=v.date)&&/^[A-Z0-9]{2}\d{1,4}[A-Z]?$/.test(compactNo(v.flightNumber))&&v.date&&/^[A-Z]{3}$/.test(v.fromCode)&&/^[A-Z]{3}$/.test(v.toCode)&&v.fromCode!==v.toCode;
- return <div className="leg-fields">
-   <label>Рейс<input {...bind("flightNumber",10)}/></label>
-   <label>Вылет<input type="date" {...bind("date",10)}/></label>
-   <label>Откуда<input placeholder="SVO" {...bind("fromCode",3)}/></label>
-   <label>Куда<input placeholder="CAN" {...bind("toCode",3)}/></label>
-   <label>Прилёт<input type="date" {...bind("arriveLocalDate",10)}/></label>
-   <label>В городе<select value={v.visitKind} onChange={e=>change({...v,visitKind:e.target.value})}><option value="">Авто</option><option value="stop">Остановка</option><option value="transit">Пересадка</option></select></label>
-   <button type="button" onClick={()=>set(false)}>Отмена</button>
-   <button type="button" disabled={!valid} onClick={()=>{
-    const same=compactNo(v.flightNumber)===compactNo(leg.flightNumber)&&v.date===dayOf(leg)&&v.fromCode===leg.fromCode&&v.toCode===leg.toCode&&v.arriveLocalDate===ticketView(leg).arrival;
-    const updated={...(same?leg:{}),...v,flightNumber:prettyFlightNumber(v.flightNumber),compactFlightNumber:compactNo(v.flightNumber),source:"ticket",ticketVerified:true};
-    delete updated.hint;save(updated);set(false)
-   }}>Сохранить</button>
- </div>
-}
-
-const tripDocs = (t,baseOnly=false) => {
-  const planned=baseOnly?[]:itinerary(t).filter(p=>typeof p?.country==="string"&&typeof p.city==="string");
-  const air=baseOnly?[]:airPlan(t).points;
-  const primary=air.find(p=>p.kind!=="transit"&&p.country===t.country);
-  const points=[...planned,...air.filter(p=>!planned.some(x=>x.city===p.city&&x.country===p.country)).map(p=>p===primary?{...p,kind:"main"}:p)];
-
+const tripDocs = (t) => {
+  const points=itinerary(t);
   if(points.length){
     const bare={...t,checks:{...t.checks,stopsV1:undefined}};
-    const result=tripDocs(bare,true).map(d=>({...d,country:d.country||t.country,entry:primary?.from||points.find(x=>x.kind==="main")?.from||t.df}));
+    const result=tripDocs(bare).map(d=>({...d,country:d.country||t.country,entry:points.find(x=>x.kind==="main")?.from||t.df}));
     for(const point of points){
       if(point.kind==="main")continue;
       const country=point.country.trim(), transit=point.kind==="transit";
       const rules=visaRulesRemote()[country]||DOC_MATRIX[country];
-      const list=transit||!rules?[{id:"entry",name:transit?"Проверить условия транзита":"Проверить документы для въезда",required:true,E:9999,P:0}]:tripDocs({...bare,docsExtra:[],country,destinationCountry:country,domestic:!!t.originCountry&&t.originCountry===country},true);
-      for(const d of list){
-        if(point.code&&result.some(x=>(x.sourceId||x.id)===d.id&&(x.country===country&&x.entry===point.from||[DOC_PASS.id,DOC_INS.id].includes(d.id))))continue;
-        result.push({...d,sourceId:d.id,pointId:point.id,country,entry:point.from||t.df,id:(point.id+"_"+d.id).slice(0,64),name:point.city+" · "+d.name});}
-      if(point.code&&!transit&&rules)result.push({id:point.id+"_check",country,entry:point.from,name:point.city+" · Проверить въезд по паспорту",required:true,E:9999,P:0,info:{desc:"Сверьте правила въезда с гражданством, датой и целью поездки. При повторном въезде проверьте его отдельно."}});
+      const list=transit||!rules?[{id:"entry",name:transit?"Проверить условия транзита":"Проверить документы для въезда",required:true,E:9999,P:0}]:tripDocs({...bare,docsExtra:[],country,destinationCountry:country,domestic:!!t.originCountry&&t.originCountry===country});
+      for(const d of list)result.push({...d,sourceId:d.id,pointId:point.id,country,entry:point.from||t.df,id:(point.id+"_"+d.id).slice(0,64),name:point.city+" · "+d.name});
     }
     return result;
   }
@@ -8033,16 +7973,16 @@ function CheckList({items,open}){
  const sorted=orderedChecks(items);
  return <section className="prep-checks">
   <small>Готово {items.filter(x=>x.done).length} из {items.length} · осталось {items.filter(x=>!x.done).length}</small>
-  {sorted.slice(0,all||items[0]?.kind==="road"&&items.length<=7?undefined:4).map(x=>
+  {sorted.slice(0,all?undefined:4).map(x=>
    <button key={x.id} data-done={!!x.done} onClick={()=>open(x.kind,x)}>
     <i aria-label={x.done?"Выполнено":"Осталось"}>{x.done?"✓":""}</i>
-    <span>{x.label}{x.warning&&<small style={{color:"#ffe1a3"}}>{x.warning}</small>}{!x.done&&x.status?.label&&x.status.key!=="now"&&<small>{x.status.label}</small>}</span>
+    <span>{x.label}{!x.done&&x.status?.label&&x.status.key!=="now"&&<small>{x.status.label}</small>}</span>
     <Icon d={I.chevR} color="#b4e9fa" size={15}/>
    </button>)}
-  {items.some(i=>i.hint)&&<small>* Сверьте аэропорты с билетами</small>}{items.length>(items[0]?.kind==="road"?7:4)&&<button onClick={()=>expand(!all)} aria-expanded={all}>{all?"Свернуть":"Все пункты · "+items.length}</button>}
+  {items.length>4&&<button onClick={()=>expand(!all)} aria-expanded={all}>{all?"Свернуть":"Все пункты · "+items.length}</button>}
  </section>
 }
-function PrepPanel({fare,moneyView,packing,decisions,road=[],roadSections=[],personal,common,act,run,choose,personalAction,expenses,debts,groups,people,showPerson}){
+function PrepPanel({moneyView,packing,decisions,road=[],roadSections=[],personal,common,act,run,choose,personalAction,expenses,debts,groups,people,showPerson}){
  const [selected,select]=useState("");
  const items=personal?.items||[];
  const categories=[
@@ -8070,7 +8010,7 @@ function PrepPanel({fare,moneyView,packing,decisions,road=[],roadSections=[],per
    {score.total>0&&<><JourneyProgress pct={score.pct}/><small>Выполнено {score.done} из {score.total} · осталось {score.total-score.done}</small></>}
    {personal&&<nav aria-label="Категории подготовки" className="jr-options" data-road={!!road.length}>{categories.map(c=>
     <button key={c.key} aria-expanded={c===current} aria-pressed={c===current} onClick={()=>select(c===current?"":c.key)}>
-      <img alt="" src={planArt(c.art)}/>{c.label}<small>{c.key==="road"?(road.every(x=>x.empty)?"Добавить маршрут":fare?"Билеты · "+fare:c.count):c.count}</small>
+      <img alt="" src={planArt(c.art)}/>{c.label}<small>{c.key==="road"?(road.every(x=>x.empty)?"Добавить маршрут":"Общий план · "+c.count):c.count}</small>
     </button>)}</nav>}
    {current?.key==="money"?moneyView:current?.key==="task"?packing:current?.key==="ask"&&current.list.length?decisions:current?.key==="road"&&road.every(x=>x.empty)?<p>Как доберётесь до места отдыха?</p>:current?current.list.length?<CheckList key={selected} items={current.list} open={personalAction}/>:
     <p>{{doc:"В личном списке нет обязательных документов",ask:"Открытых вопросов пока нет",task:"Что взять с собой или сделать перед вылетом?",money:"У вас нет долгов"}[selected]}</p>:
@@ -8408,10 +8348,10 @@ const money = (n, c) => {
 };
 function FlightStamp({event}){
  const legs=event.legs,first=legs[0],last=legs.at(-1);
- const city=(name,code)=>port(code)?.city||name||code;
+ const city=(name,code)=>AIRPORTS.find(x=>code&&x.code===code)?.city||name||code;
  const from=city(first.fromName,first.fromCode),to=city(last.toName,last.toCode);
  const numbers=legs.map(l=>prettyFlightNumber(l.flightNumber)).filter(Boolean).join(" → ");
- const date=ticketView(last).arrival;
+ const date=String(last.arriveLocalDate||last.arriveISO||"").slice(0,10);
  const end=last.arriveTime||last.arriveHM||last.arriveISO?.slice(11,16);
  const elapsed=first.departISO&&last.arriveISO&&[first.departISO,last.arriveISO].every(v=>/(Z|[+-]\d\d:\d\d)$/.test(v))?Math.round((Date.parse(last.arriveISO)-Date.parse(first.departISO))/60000):0;
  const duration=m=>Math.floor(m/60)+" ч "+(m%60?m%60+" мин":"");
@@ -8419,7 +8359,7 @@ function FlightStamp({event}){
  return <article className="tw-flight-stamp" data-event-id={event.id}>
   <header><span>{event.start?"Начало поездки":"Перелёт"}</span>{!!stops&&<span>{stops} {plural(stops,"пересадка","пересадки","пересадок")}</span>}</header>
   <h3>{from&&to?from+" → "+to:numbers||"Перелёт"}</h3>
-  {from&&to&&numbers&&<small>{numbers}{legs.some(l=>l.hint)?" · сверить с билетом":""}</small>}
+  {from&&to&&numbers&&<small>{numbers}</small>}
   {(event.time||end)&&<div className="tw-times"><div>{fmtShort(parseDay(event.date))}<b>{event.time||"—"}</b>{first.fromCode}</div><div>{date?fmtShort(parseDay(date)):"Прилёт"}<b>{end||"—"}</b>{last.toCode}</div></div>}
   {elapsed>0&&<small>В пути {duration(elapsed)} · время местное</small>}
   {legs.slice(1).map((l,i)=>{
@@ -8464,7 +8404,7 @@ function tripTimeline(t) {
 		if (!x) return;
 		const date = String(x.departISO || x.date || "").slice(0, 10), time = (x.departTime || x.departHM || String(x.departISO || "").slice(11, 16) || "").slice(0, 5);
 		if (!date) return;
-		const arriveDate = ticketView(x).arrival, arriveTime = (x.arriveTime || x.arriveHM || String(x.arriveISO || "").slice(11, 16) || "").slice(0, 5);
+		const arriveDate = String(x.arriveLocalDate || x.arriveISO || "").slice(0, 10), arriveTime = (x.arriveTime || x.arriveHM || String(x.arriveISO || "").slice(11, 16) || "").slice(0, 5);
 		add({
 			id: `fl-${src}-${idx}`,
       bundle,
@@ -8494,8 +8434,8 @@ function tripTimeline(t) {
     if(!previous||previous.direction!==x.direction||!previous.toCode||previous.toCode!==x.fromCode||!gap||gap>720||previous.toCode===t.dc)routeIndex++;
     addFlight(x,i,"route","route-"+routeIndex);previous=x;
   });
-	(t.flightJourneys || []).forEach((j, ji) => (j.legs || []).forEach((x, i) => addFlight(legView(x), `${ji}-${i}`, "journey","journey-"+ji)));
-	(t.manualFlights || []).forEach((x, i) => addFlight(legView(x), i, "manual"));
+	(t.flightJourneys || []).forEach((j, ji) => (j.legs || []).forEach((x, i) => addFlight(x, `${ji}-${i}`, "journey","journey-"+ji)));
+	(t.manualFlights || []).forEach((x, i) => addFlight(x, i, "manual"));
 	for (const x of t.stays || []) {
 		if (x.startDate) add({
 			id: `stay-in-${x.id}`,
@@ -9412,12 +9352,9 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 		for (const row of rows) {
 			const r = await sharedApi("flight-info", {
 				tripId: t.id,
-				flightNumber: compactNo(row.flightNumber),
-        date: row.date
-      }, 17e3).catch(()=>({found:false}));
-      const f=r.flight;
-      if(row.ticketVerified&&row.arriveLocalDate&&f?.arriveISO&&row.arriveLocalDate!==f.arriveISO.slice(0,10)||!f?.fromCode||!f?.toCode||f.departISO&&f.departISO.slice(0,10)!==row.date||
-        row.fromCode&&row.fromCode!==f.fromCode||row.toCode&&row.toCode!==f.toCode)r.found=false;
+				flightNumber: row.flightNumber,
+				date: row.date
+			}, 8e3).catch(()=>({found:false}));
 			if (!r.found) missing++;
 			if (r.providerConfigured === false) providerMissing++;
 			legs.push({
@@ -9471,7 +9408,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 			payments: normalizePayments(journeyCost),
 			createdAt: new Date().toISOString()
 		};
-  lookedUp.current.add(t.id+":"+id+":"+fallbackLegs.map(l=>compactNo(l.flightNumber)+dayOf(l)).join());
+  lookedUp.current.add(t.id+":"+id);
 		upd((x) => ({
 			...x,
 			flightJourneys: [...x.flightJourneys || [], j],
@@ -9492,7 +9429,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 			const { legs, missing, providerMissing } = await enrichLegs(fallbackLegs);
 			const first = legs[0], last = legs[legs.length - 1];
 			const enrichedName = first && first.fromCode && last && last.toCode ? `${first.fromCode} → ${last.toCode}` : initialName;
-			if(missing<rows.length)upd(x=>({...x,flightJourneys:(x.flightJourneys||[]).map(cur=>cur.id===id&&JSON.stringify(cur.legs)===JSON.stringify(fallbackLegs)?{...cur,legs,name:cur.name===initialName?enrichedName:cur.name}:cur)}));
+			if(missing<rows.length)upd(x=>({...x,flightJourneys:(x.flightJourneys||[]).map(cur=>cur.id===id?{...cur,legs,name:cur.name===initialName?enrichedName:cur.name}:cur)}));
 			if (!missing) setToast(legs.length > 1 ? "Перелёт с пересадкой уточнён" : "Данные рейса уточнены");
 			else if (providerMissing) setToast("Рейс сохранён. Расписание пока недоступно");
 			else setToast("Перелёт сохранён; часть рейсов не найдена у провайдера");
@@ -9513,15 +9450,15 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
    if(!quiet)setToast(missing?"Часть расписания пока недоступна":"Расписание обновлено");
   });
   useEffect(()=>{
-   if(!isCreator||!tgInitData())return;
+   if(!open.tickets)return;
    for(const key of ["flightJourneys","manualFlights"])for(const j of t[key]||[]){
-    const id=t.id+":"+j.id+":"+(j.legs||[j]).map(l=>compactNo(l.flightNumber)+dayOf(l)).join();
+    const id=t.id+":"+j.id;
     if(!j.id||lookedUp.current.has(id))continue;
-    if(!(j.legs||[j]).some(l=>l.flightNumber&&(l.date||l.departISO)&&(!l.fromCode||!l.toCode||!l.departISO||!l.arriveISO)))continue;
+    if(!(j.legs||[j]).some(l=>l.flightNumber&&(l.date||l.departISO)&&(!l.departISO||!l.arriveISO)))continue;
     lookedUp.current.add(id);
     refreshJourney(j,true,key).catch(()=>{});
    }
-  },[isCreator,open.tickets,t.id,t.flightJourneys,t.manualFlights]);
+  },[open.tickets,t.id,t.flightJourneys,t.manualFlights]);
 	const loadChatHistory = () => {
 		if (!chatHistory.current) chatHistory.current = (async () => {
 			const r = await sharedApi("trip-ai-history", { tripId: t.id }, 12e3);
@@ -10174,12 +10111,10 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
       split.length&&itemCost(t,item)?("На "+split.length+" чел. · "+money(itemCost(t,item).total/split.length,itemCost(t,item).currency)+" на человека"):""
 		].filter(Boolean).join(" · ") || "Нажмите, чтобы добавить детали"}</div></div><PriceBadge kind={kind} item={item} /></div>;
 	};
-	const renderBoarding = (item,legacy=false) => {
-    const key=legacy?"manualFlights":"flightJourneys",kind=legacy?key:"journey";
-    const line=ticketView(item),gap=plan.gaps.get(item);
-		const legs = line.legs, first = legs[0] || {}, last = legs[legs.length - 1] || first, expanded = !!flightExpanded[item.id], st = item.status || (item.done ? "confirmed" : "saved"), sl = st === "confirmed" ? "подтверждено" : "сохранено";
-		const route=line.label;
-		return <div key={item.id} className="jr-boarding ticket-cut" style={{
+	const FlightJourneyRow = ({ item }) => {
+		const legs = item.legs || [], first = legs[0] || {}, last = legs[legs.length - 1] || first, expanded = !!flightExpanded[item.id], st = item.status || (item.done ? "confirmed" : "saved"), sl = st === "confirmed" ? "подтверждено" : "сохранено";
+		const route = [first.fromCode, last.toCode].filter(Boolean).join(" → ");
+		return <div className="jr-boarding" style={{
 			borderBottom: `1px solid ${T.line}`,
 			padding: "3px 0"
 		}}><div onClick={() => setFlightExpanded((x) => ({
@@ -10193,7 +10128,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 			cursor: "pointer"
 		}}><Check on={!!item.done} onClick={(e) => {
 			e && e.stopPropagation && e.stopPropagation();
-			patchArrayItem(key, item.id, {
+			patchArrayItem("flightJourneys", item.id, {
 				done: !item.done,
 				status: !item.done ? "confirmed" : "saved"
 			});
@@ -10207,11 +10142,17 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 			overflow: "hidden",
 			textOverflow: "ellipsis",
 			whiteSpace: "nowrap"
-		}} className="ticket-codes">{route}{line.hint?"*":""}</div>
-    <div className="ticket-cities">{[port(line.from)?.city,port(line.to)?.city].filter(Boolean).join(" → ")}</div>
-    <div className="ticket-info">{[shortDay(line.date)+(line.arrival&&line.arrival!==line.date?" – "+shortDay(line.arrival):""),item.done?"Куплен":"В плане"].filter(Boolean).join(" · ")}</div>
-    {legs.length>1&&<div className="ticket-info">Через {legs.slice(0,-1).map(l=>port(l.toCode)?.city||l.toCode||"уточнить").join(", ")}</div>}
-    {(gap||!line.from||!line.to)&&<div className="ticket-alert">{gap||(line.hint?"Сверить с билетом":"Введите коды из билета")}</div>}</div><PriceBadge kind={kind} item={item} /><span style={{
+		}}>{route || item.name || legs.map((x) => prettyFlightNumber(x.flightNumber)).filter(Boolean).join(" → ") || "Перелёт"}</div><div style={{
+			fontSize: 12,
+			color: "#b7cde3",
+			marginTop: 2
+		}}>{[
+      route?prettyFlightNumber(first.flightNumber):"",
+      fmtShort(parseDay(first.date||first.departISO?.slice(0,10))),
+      [first.departTime||first.departISO?.slice(11,16),last.arriveTime||last.arriveISO?.slice(11,16)].filter(Boolean).join(" — "),
+      item.done?"Куплен":"В плане"
+
+		].filter(Boolean).join(" · ")}</div></div><PriceBadge kind="journey" item={item} /><span style={{
 			transform: expanded ? "rotate(90deg)" : "none",
 			transition: "transform .15s",
 			display: "inline-flex",
@@ -10256,13 +10197,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 			leg.aircraft ? `Самолёт: ${leg.aircraft}` : "Самолёт уточняется",
 			leg.terminal ? `терминал ${leg.terminal}` : "",
 			leg.gate ? `гейт ${leg.gate}` : ""
-		].filter(Boolean).join(" · ")}</div>
-      <LegEditor leg={leg} save={updated=>{
-        const next=(item.legs||[item]).map((l,k)=>k===i?updated:l);
-        const name=ticketView({legs:next}).label;
-        if(!legacy)patchArrayItem(key,item.id,{legs:next,name});
-        else patchArrayItem(key,item.id,{departISO:"",arriveISO:"",departTime:"",arriveTime:"",...updated,name});
-      }}/></div>) : <div style={{
+		].filter(Boolean).join(" · ")}</div></div>) : <div style={{
 			fontSize: 12,
 			color: "#b7cde3"
 		}}>Детали рейса пока не получены.</div>}<div style={{
@@ -10272,7 +10207,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 			marginTop: 10
 		}}><span onClick={(e) => {
 			e.stopPropagation();
-			refreshJourney(item,false,key);
+			refreshJourney(item);
 		}} style={{
 			fontSize: 12,
 			color: "#96dcff",
@@ -10280,7 +10215,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 			cursor: "pointer"
 		}}>Обновить данные</span><span onClick={(e) => {
 			e.stopPropagation();
-			openCost(kind, item);
+			openCost("journey", item);
 		}} style={{
 			fontSize: 12,
 			color: "#96dcff",
@@ -10293,7 +10228,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 				text: `«${item.name || "Перелёт"}» исчезнет из плана и бюджета.`,
 				label: "Удалить",
 				action: () => removePlanItem({
-					kind,
+					kind: "journey",
 					id: item.id
 				})
 			});
@@ -10376,19 +10311,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
     if(el){el.scrollIntoView({block:"center"});el.focus({preventScroll:true})}
     focusOn("");
   },[focusId]);
-  const plan=airPlan(t),fare=ticketTotal(t);
   const road=roadChecks(t);
-  const purchases=plan.rows.filter(r=>!r.search);
-  let num=0;
-  for(const item of road)if(item.section==="tickets"){
-    const row=purchases[num-(t.route?1:0)];
-    if(t.route&&!num){
-      item.label=plan.rows.filter(r=>r.search).map(r=>[r.label,shortDay(r.date)].join(" · ")).join(" / ")||item.label;
-    }else if(row){
-      item.done=row.j.done??(row.j.status?row.j.status==="confirmed":!!t.checks?.tickets);item.hint=row.hint;item.warning=plan.gaps.get(row.j);item.label=[row.label+(row.hint?"*":""),shortDay(row.date)+(row.arrival&&row.arrival!==row.date?" – "+shortDay(row.arrival):"")].filter(Boolean).join(" · ");
-    }
-    num++;
-  }
   const personalAction=(key,item)=>{
     if(key==="road"){
       const section=item?.section||road.find(x=>!x.done)?.section||road[0]?.section;
@@ -10405,9 +10328,9 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
     setDocsExpanded(true);choosePrep("docs");
   };
   return <div>
-  <div className={"jr jr-detail"+(plan.visits.length?" mapped":"")} data-region={view.region} style={view.style}>
+  <div className="jr jr-detail" data-region={view.region} style={view.style}>
     {!nativeBack && <button className="jr-back" onClick={onBack}>‹ Все поездки</button>}
-    {plan.visits.length?<RouteBanner plan={plan} view={view}/>:<header className="jr-hero trip-destination">
+    <header className="jr-hero trip-destination">
       <div><h1>{view.title}</h1>{view.detail&&<b>{view.detail}</b>}
         <p>{view.dates}{(underway||finished||state.draft)&&<><br/>{state.label}</>}</p></div>
       <figure data-mode={vehicleFor(t)} aria-hidden="true">
@@ -10415,7 +10338,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
         {vehicleFor(t)&&<img className="trip-vehicle" src={vehicleIcon(vehicleFor(t))} alt=""/>}<img src={view.img} alt="" fetchPriority="high"/>
       </figure>
       {itinerary(t).length>1&&<p className="trip-stops">{routeText(t)}</p>}
-    </header>}
+    </header>
     {!underway&&!finished&&!state.draft&&<Departure trip={t} clock={today} onClick={()=>isCreator?setDatesOpen(true):openTimeline()}/>}
     {isCreator&&datesOpen&&<RouteSettings trip={t} save={creatorUpd} close={()=>setDatesOpen(false)}/>}
 
@@ -10436,7 +10359,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
       </div>
 
       {underway?<DayPlan clock={today} glyph={timelineGlyph} open={e=>{setAnchor(e?.id);openTimeline()}} reminder={!complete&&act.block&&act.title} run={runNextAction}/>:
-      !finished&&!state.draft&&(personal||!complete||viewerDebtCount>0)?<PrepPanel fare={fare} moneyView={<section className="tw-money-view">{myBalances.map(g=><strong key={g.currency}>{g.myBalance>0?"Вам вернут ":"Вы должны "}{money(Math.abs(g.myBalance),g.currency)}</strong>)}{outstanding.length>0?<><b>Оплата не учтена полностью · {outstanding.length}</b>{outstanding.slice(0,3).map(it=><button key={it.kind+it.id} onClick={()=>openCost(it.kind,it.raw)}>{it.name} · {money(it.total-it.paidAmount,it.currency)} ›</button>)}<small>Укажите плательщика в расходе, чтобы рассчитать долги.</small></>:!myBalances.length&&<small>{!budget.groups.length?"Пока нет расходов":estimates?"Оценка билетов не участвует в расчётах":"Ваша доля оплачена. Переводы не нужны."}</small>}</section>} packing={<>{viewerTraveler&&<PersonalTasks trip={t} tr={viewerTraveler} update={updateTasks}/>}
+      !finished&&!state.draft&&(personal||!complete||viewerDebtCount>0)?<PrepPanel moneyView={<section className="tw-money-view">{myBalances.map(g=><strong key={g.currency}>{g.myBalance>0?"Вам вернут ":"Вы должны "}{money(Math.abs(g.myBalance),g.currency)}</strong>)}{outstanding.length>0?<><b>Оплата не учтена полностью · {outstanding.length}</b>{outstanding.slice(0,3).map(it=><button key={it.kind+it.id} onClick={()=>openCost(it.kind,it.raw)}>{it.name} · {money(it.total-it.paidAmount,it.currency)} ›</button>)}<small>Укажите плательщика в расходе, чтобы рассчитать долги.</small></>:!myBalances.length&&<small>{!budget.groups.length?"Пока нет расходов":estimates?"Оценка билетов не участвует в расчётах":"Ваша доля оплачена. Переводы не нужны."}</small>}</section>} packing={<>{viewerTraveler&&<PersonalTasks trip={t} tr={viewerTraveler} update={updateTasks}/>}
         <div className="tw-tasks"><h3>Для всей группы</h3>
          {(t.custom||[]).filter(x=>!x.budgetOnly).map(x=><button key={x.id} aria-pressed={!!x.done} onClick={()=>toggleArr("custom",x.id)}>{x.done?"✓":"○"} {x.name}</button>)}
          <SharedPackingInput add={name=>{
@@ -10462,7 +10385,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
         <div className="jr-title"><h2>Общий план</h2><button onClick={onRetrySync} style={{color:["blocked","error"].includes(syncState)?"#ffb8be":"#b6cee3"}}>{syncState === "blocked" ? "Не сохранено · повторить" : syncState === "local" ? "Локальный черновик" : syncState === "error" ? "Нет связи · повторяем" : syncState === "syncing" ? "Синхронизация…" : "Сохранено"}</button></div>
         {syncState==="blocked"&&<p role="alert" className="tw-sync">{syncIssue||"Сервер не подтвердил изменения"}. Изменения ожидают отправки на этом устройстве.</p>}
 
-        {sectionVisible("tickets") && <><SectionHead k="tickets" title="Билеты" sub={flightCount ? (fare?fare+" · ":"")+ `${flightCount} ${plural(flightCount, "рейс", "рейса", "рейсов")}` : "Добавьте билеты, когда они понадобятся"} done={tickets.done} total={tickets.total} action={() => setFlightOpen(true)} />{open.tickets && <div className="jr-expanded">{t.route && <div className="jr-boarding" style={{
+        {sectionVisible("tickets") && <><SectionHead k="tickets" title="Билеты" sub={flightCount ? `${flightCount} ${plural(flightCount, "рейс", "рейса", "рейсов")}` : "Добавьте билеты, когда они понадобятся"} done={tickets.done} total={tickets.total} action={() => setFlightOpen(true)} />{open.tickets && <div className="jr-expanded">{t.route && <div className="jr-boarding" style={{
 		background: "#123655",
 		borderRadius: 11,
 		padding: 9,
@@ -10501,7 +10424,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 		color: "#ff7ba9",
 		fontWeight: 800,
 		cursor: "pointer"
-	}}>Удалить</span></div></div>}{plan.rows.some(r=>r.hint)&&<p className="air-docs">* По номеру рейса. Откройте билет и сверьте аэропорты и даты.</p>}{plan.rows.filter(r=>!r.search).map(r=>renderBoarding(r.j,legacyFlights.includes(r.j)))}{!flightCount && <Empty>Билетов пока нет. Добавьте рейс или найдите маршрут.</Empty>}<div className="tw-row-actions"><button onClick={()=>setFlightOpen(true)}>＋ Добавить рейс</button><button onClick={()=>onFindTickets(t)}>Найти билеты</button></div></div>}</>}
+	}}>Удалить</span></div></div>}{manualJourneys.map((j) => <FlightJourneyRow key={j.id} item={j} />)}{legacyFlights.length > 0 && legacyFlights.map((j, i) => <PlanRow key={j.id || i} kind="manualFlights" item={j} />)}{!flightCount && <Empty>Билетов пока нет. Добавьте рейс или найдите маршрут.</Empty>}<div className="tw-row-actions"><button onClick={()=>setFlightOpen(true)}>＋ Добавить рейс</button><button onClick={()=>onFindTickets(t)}>Найти билеты</button></div></div>}</>}
 
         {sectionVisible("lodging") && <><SectionHead k="lodging" title="Жильё" sub={stays.length ? `${lodgeDone} из ${stays.length} подтверждено` : "Добавьте бронь жилья"} done={lodgeDone} total={stays.length} action={() => startAdd("stays")} />{open.lodging && <div className="jr-expanded">{stays.length ? stays.map((x) => <PlanRow key={x.id} kind="stays" item={x} />) : isCreator ? <Empty>Жильё ещё не добавлено.</Empty> : null}<div className="tw-row-actions"><button onClick={()=>startAdd("stays")}>＋ Добавить бронь</button><button onClick={goHotels}>Сравнить цены</button></div></div>}</>}
 
@@ -10509,7 +10432,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
         {sectionVisible("activities") && <><SectionHead k="activities" title="Активности" sub={(t.activities || []).length ? `${(t.activities || []).filter((x) => x.done).length} из ${(t.activities || []).length} подтверждено` : "Рестораны, места и активности"} done={(t.activities || []).filter((x) => x.done).length} total={(t.activities || []).length} action={() => startAdd("activities")} />{open.activities && <div className="jr-expanded">{(t.activities || []).length ? (t.activities || []).map((x) => <PlanRow key={x.id} kind="activities" item={x} />) : <Empty>Активностей пока нет.</Empty>}<button className="tw-add" onClick={()=>startAdd("activities")}>＋ Добавить событие</button></div>}</>}
         {sectionVisible("docs") && <><SectionHead k="docs" title="Документы" sub={docsUnits.total ? `${docsDone} из ${docsUnits.total} личных документов готово` : "Для этой поездки обязательных документов нет"} done={docsDone} total={docsUnits.total} />{open.docs && (() => {
 		const stateFor = doc=>documentChecked(t,viewerTraveler,doc.id), sorted = [...docs].sort((a, b) => Number(stateFor(a)) - Number(stateFor(b))), shown = docsExpanded ? sorted : sorted.slice(0, Math.min(5, sorted.length)), left = sorted.length - shown.length;
-		return <div className="jr-expanded">{plan.rows.length>0&&<p className="air-docs">По маршруту · {plan.points.map(p=>p.country+(p.kind==="transit"?" (транзит)":"")+" · "+shortDay(p.from)).join(" → ")||"Уточните аэропорты"}<br/>Предварительный список. Сверьте даты въезда и требования для своего гражданства.</p>}{shown.map((doc) => {
+		return <div className="jr-expanded">{shown.map((doc) => {
 			const myDone = stateFor(doc);
 			return <div key={doc.id} style={{
 				display: "flex",
@@ -13046,7 +12969,7 @@ function DownloadTemplates({id}) {
 function docTripContext(t,d){
  if(!t)return null;
  const stop=itinerary(t).find(p=>d?.pointId ? p.id===d.pointId : p.kind==="main");
- return {...t,country:stop?.country||d?.country||t.country,df:d?.entry||stop?.from||t.df,dt:stop?.to||(d?.pointId||d?.entry&&airPlan(t).points.some(p=>p.from>d.entry&&p.country!==t.country)?"":t.dt)};
+ return {...t,country:stop?.country||t.country,df:stop?.from||d?.entry||t.df,dt:stop?.to||(stop&&stop.kind!=="main"?"":t.dt)};
 }
 function Docs({ trips=[], onOpenTrip, onCreateTrip, onAddDocToTrip, preOpenDoc, onPreDone, setToast, initialTrip }) {
  const [mode,setMode]=useState("home"), [country,setCountry]=useState(null);
