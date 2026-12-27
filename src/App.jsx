@@ -14051,14 +14051,27 @@ function App() {
 		let dead = false;
 		const hydrate = async () => {
 			if (!tgInitData()) return;
-			const local = store.get("trips", []) || [];
-			const r = await sharedApi("list-trips");
-			if (!dead) {
-				setSessionReady(!!r.ok);
-				setSessionError(!r.ok);
-			}
+			const cached = store.get("trips", []);
+      const local = Array.isArray(cached) ? cached.filter(x=>x?.id) : [];
+      let r = await sharedApi("list-trips",{},8000);
+      if (dead) return;
+      if (!r?.ok && (!r?.status || r.status>=500 || r.status===408) && r?.error!=="invalid initData") {
+        await new Promise(resolve=>setTimeout(resolve,500));
+        if(dead)return;
+        r=await sharedApi("list-trips",{},12000);
+      }
+      if(dead)return;
+      if(!r?.ok||!Array.isArray(r.trips)){
+        setSessionError(r?.status===401||r?.status===403||r?.error==="invalid initData"
+          ?"Telegram не подтвердил вход. Закройте миниапп и откройте его заново из бота."
+          :"Не удалось загрузить поездки. Проверьте соединение и повторите попытку.");
+        return;
+      }
+      if(r.trips.some(x=>!x?.id)){
+        setSessionError("Сервер прислал неполный список поездок. Повторите попытку.");
+        return;
+      }
 			if (!dead && r.ok && Array.isArray(r.trips)) {
-				cacheAuthorized.current = true;
 				const deletions = store.get("pending_deletes", {});
 				r.trips = r.trips.filter((x) => !deletions[x.id]);
 				const serverIds = new Set(r.trips.map((x) => x.id)), dirty = dirtyRead(), recover = [];
@@ -14074,6 +14087,8 @@ function App() {
 					return merged;
 				});
 				const unsynced = local.filter((x) => !serverIds.has(x.id) && !x.creatorId);
+        cacheAuthorized.current=true;
+        setSessionReady(true);
 				setTrips((current) => [
 					...serverRows.map((t) => {
 						let x = t;
@@ -14102,7 +14117,9 @@ function App() {
 				}
 			}
 		};
-		const tm = setTimeout(hydrate, 250);
+		const tm = setTimeout(()=>hydrate().catch(()=>{
+      if(!dead)setSessionError("Не удалось открыть список поездок. Повторите попытку.");
+    }), 250);
 		return () => {
 			dead = true;
 			clearTimeout(tm);
@@ -15310,7 +15327,7 @@ function App() {
 		setTab("docs");
 		setStack([]);
 	}} setToast={setToast} notifyPrefs={notifyPrefs} onNotifyChange={changeNotifyPrefs} profile={profile} onProfileSave={saveProfile} trips={trips} />;
-	if (!sessionReady) return sessionError ? <div className="tw-boot" role="alert"><span className="tw-boot-mark" aria-hidden="true"/><strong>TripWise<em>AI</em></strong><small>Не удалось подтвердить сессию. Проверьте связь и откройте приложение через Telegram.</small><button onClick={()=>window.location.reload()}>Повторить</button></div> : null;
+	if (!sessionReady) return sessionError ? <div className="tw-boot" role="alert"><span className="tw-boot-mark" aria-hidden="true"/><strong>TripWise<em>AI</em></strong><small>{sessionError}</small><button onClick={()=>window.location.reload()}>Повторить</button></div> : null;
 	return <div style={{
 		minHeight: "100vh",
 		background: T.bg,

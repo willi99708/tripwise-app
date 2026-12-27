@@ -40,7 +40,29 @@
   <div class="tw-boot" role="status">
    <span class="tw-boot-mark" aria-hidden="true"></span>
    <strong>TripWise<em>AI</em></strong><small>Загружаем поездки…</small>
+   <button type="button" hidden>Повторить запуск</button>
   </div>
+  <script>
+   (() => {
+     const splash=document.querySelector("body > .tw-boot");
+     const retry=splash.querySelector("button");
+     retry.onclick=()=>location.reload();
+     const timer=setTimeout(()=>{
+       if(document.getElementById("root").hasChildNodes())return;
+       splash.querySelector("small").textContent=window.Telegram?.WebApp?.initData
+         ?"Загрузка поездок занимает больше времени. Проверяем соединение…"
+         :"Загрузка приложения задерживается. Проверьте соединение.";
+       retry.hidden=false;
+     },9500);
+     const observer=new MutationObserver(()=>{
+       if(document.getElementById("root").hasChildNodes()){
+         clearTimeout(timer);
+         observer.disconnect();
+       }
+     });
+     observer.observe(document.getElementById("root"),{childList:true});
+   })();
+  </script>
   <script type="module" src="/src/main.jsx"></script>
  </body>
 </html>
