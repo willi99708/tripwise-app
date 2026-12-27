@@ -4,16 +4,20 @@ const {chromium}=require("playwright");
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH});
 try{
 const assert=require("node:assert/strict");
-await Promise.all(["err","ok","malformed","hang","auth","sdk","offline"].map(async mode=>{
+await Promise.all(["missing","bundle","slow","retry","err","ok","malformed","hang","auth","sdk","offline"].map(async mode=>{
 const p=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
-const errors=[];let calls=0;
+const errors=[],actions=[];let calls=0;
 p.on('pageerror',e=>errors.push(e.message));
- await p.addInitScript(()=>window.Telegram={WebApp:{initData:'user=%7B%22id%22%3A123%7D',initDataUnsafe:{user:{id:123}},BackButton:{show(){},hide(){},onClick(){},offClick(){}},ready(){},expand(){},onEvent(){},offEvent(){}}})
+ if(mode!=="missing")await p.addInitScript(()=>window.Telegram={WebApp:{initData:'user=%7B%22id%22%3A123%7D',initDataUnsafe:{user:{id:123}},BackButton:{show(){},hide(){},onClick(){},offClick(){}},ready(){},expand(){},onEvent(){},offEvent(){}}})
  const trip={id:'123',country:"Таиланд",dc:"HKT",dcName:"Пхукет",title:"Пхукет",df:"2098-12-28",dt:"2099-01-05",baseCurrency:"RUB",checks:{},_viewer:{id:"123",isCreator:true},travelers:[{id:"a",name:"QA",memberId:"123"}],flightJourneys:[{id:"f",legs:[{flightNumber:"QA 100",date:"2098-12-28"}]}]};
 await p.route('**/*',r=>{
  const u=r.request().url();
+ if(u.includes('localhost')&&u.endsWith('.js')&&mode==='bundle')return;
+ if(u.includes('action='))actions.push(new URL(u).searchParams.get('action'));
  if(u.includes('list-trips')){
    calls++;
+   if(mode==='retry'&&calls===1)return r.fulfill({json:{ok:true}});
+   if(mode==='slow')return setTimeout(()=>r.fulfill({json:{ok:true,trips:[trip]}}),2300);
    if(mode==='auth')return r.fulfill({status:401,json:{ok:false,error:'invalid initData'}});
    if(mode==='malformed')return r.fulfill({json:{ok:true}});
    if(mode==='hang'&&calls===1)return;
@@ -24,15 +28,28 @@ await p.route('**/*',r=>{
  if(u.includes('localhost'))return r.continue();
  return r.abort()
 });
-await p.goto('http://localhost:5188',{waitUntil:'commit'});
-if(mode==='sdk')await p.getByText('Повторить запуск').waitFor({timeout:16000});
+await p.goto('http://localhost:5188'+(mode==='missing'?'#tgWebAppData=test':''),{waitUntil:'commit'});
+if(['sdk','bundle','missing'].includes(mode))await p.getByText(mode==='bundle'?/S2/:/S1/).waitFor({timeout:16000});
+else if(mode==='slow'){
+ await p.locator('.tw-connect').waitFor({timeout:1900});
+ assert.equal(await p.getByText('Пхукет',{exact:true}).count(),0);
+ await p.locator('.tw-search').click({timeout:1500});
+ await p.getByText('Куда летим?').first().waitFor({timeout:1500});
+ await p.locator('.tw-connect').first().waitFor({state:'detached',timeout:5000});
+ assert.ok(await p.getByText('Куда летим?').first().isVisible());
+}
+else if(mode==='retry'){
+ await p.getByText('Повторить подключение').click({timeout:5000});
+ await p.getByText('Пхукет',{exact:true}).first().waitFor({timeout:5000});
+}
 else if(['auth','offline','malformed'].includes(mode))await p.locator('[role=alert]').waitFor({timeout:6000});
 else{
  await p.locator('.tw-home').waitFor({timeout:15000});
- await p.getByText("Пхукет",{exact:true}).first().click({timeout:3000});
+ await p.getByText("Пхукет",{exact:true}).first().click({timeout:13000});
  await p.locator('.jr-detail').waitFor({timeout:3000});
 }
-console.log(mode,calls,errors);
-assert.equal(calls,mode==='sdk'?0:['hang','offline','err'].includes(mode)?2:1);assert.deepEqual(errors,[]);
+console.log(mode,calls,actions,errors);
+if(calls)assert.equal(actions[0],'list-trips');
+assert.equal(calls,['bundle','sdk','missing'].includes(mode)?0:['retry','hang','offline','err'].includes(mode)?2:1);assert.deepEqual(errors,[]);
 }));
 }finally{await browser.close()}})()
