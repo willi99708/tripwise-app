@@ -1912,7 +1912,35 @@ function tgInitData() {
 		return "";
 	}
 }
-async function sharedApi(action, payload = {}, timeoutMs = 3e4) {
+// Keep the direct request alive while trying the same-origin route on slow networks.
+function loadTrips(){
+  return new Promise(resolve=>{
+    let done=false,started=false,failed=0;
+    const finish=result=>{
+      if(done)return;
+      done=true;
+      clearTimeout(deadline);
+      clearTimeout(delay);
+      resolve(result);
+    };
+    const receive=result=>{
+      if(done)return;
+      if(result?.ok||result?.status===401||result?.status===403||result?.error==="invalid initData")
+        return finish(result);
+      if(++failed===2)return finish(result);
+      fallback();
+    };
+    const fallback=()=>{
+      if(done||started)return;
+      started=true;
+      sharedApi("list-trips",{},9500,true).then(receive,()=>receive(null));
+    };
+    const deadline=setTimeout(()=>finish({ok:false,error:"timeout"}),12500);
+    const delay=setTimeout(fallback,2700);
+    sharedApi("list-trips",{},12000).then(receive,()=>receive(null));
+  });
+}
+async function sharedApi(action, payload = {}, timeoutMs = 3e4, relay=false) {
 	const initData = tgInitData();
 	if (!initData) return {
 		ok: false,
@@ -1921,7 +1949,7 @@ async function sharedApi(action, payload = {}, timeoutMs = 3e4) {
 	const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
 	const timer = ctrl ? setTimeout(() => ctrl.abort(), Math.max(1e3, timeoutMs || 3e4)) : null;
 	try {
-		const url=action==="export-document" && payload.delivery==="telegram" ? "/api/document-delivery" : API_BASE + "?action=" + encodeURIComponent(action);
+		const url=relay&&action==="list-trips"?"/api/list-trips":action==="export-document" && payload.delivery==="telegram" ? "/api/document-delivery" : API_BASE + "?action=" + encodeURIComponent(action);
 		const r = await fetch(url, {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
@@ -3295,9 +3323,11 @@ function Home({pending,onSearch,onPickDest,goTab,openServices,trips,onNewTrip,on
       </svg><span>Найти авиабилеты</span>
       <svg aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="10" cy="10" r="7"/><path d="M15 15L22 22"/></svg>
     </button>
-    {pending||<>
+    {pending}
+    {!pending&&<>
     {current && <HomeTrip {...current} onOpenTrip={onOpenTrip}/>}
     {!current && repeat}
+    </>}
     <section aria-label="Помощь в поездке" className="tw-tools">
       {[
         ["wallet","Документы","Визы и анкеты с ИИ",()=>goTab("docs")],
@@ -3317,6 +3347,7 @@ function Home({pending,onSearch,onPickDest,goTab,openServices,trips,onNewTrip,on
       </button>)}
     </section>
     </div>
+    {!pending&&<>
     {current && repeat}
     <button className="tw-plan" onClick={onNewTrip}>
       <img alt="" src={art(current?"routes":"plan")}/>
@@ -13044,7 +13075,7 @@ function docTripContext(t,d){
  const stop=itinerary(t).find(p=>d?.pointId ? p.id===d.pointId : p.kind==="main");
  return {...t,country:stop?.country||d?.country||t.country,df:d?.entry||stop?.from||t.df,dt:stop?.to||(d?.pointId||d?.entry&&airPlan(t).points.some(p=>p.from>d.entry&&p.country!==t.country)?"":t.dt)};
 }
-function Docs({ trips=[], onOpenTrip, onCreateTrip, onAddDocToTrip, preOpenDoc, onPreDone, setToast, initialTrip }) {
+function Docs({ pending=false,trips=[], onOpenTrip, onCreateTrip, onAddDocToTrip, preOpenDoc, onPreDone, setToast, initialTrip }) {
  const [mode,setMode]=useState("home"), [country,setCountry]=useState(null);
  useModalBack(()=>setMode(mode==="kit"?"pick":"home"),40,mode==="kit"||mode==="pick");
  const [adults,setAdults]=useState(1),[kidsAges,setKidsAges]=useState([]),kids=kidsAges.length>0;
@@ -13061,9 +13092,10 @@ function Docs({ trips=[], onOpenTrip, onCreateTrip, onAddDocToTrip, preOpenDoc, 
  const linkedTrip=available.find(t=>String(t.id)===String(tripId));
  const countries=visaCountries().filter(c=>c!=="Европа (Шенген)").sort((a,b)=>a.localeCompare(b,"ru"));
  const cCfg=country?countryCfg(country):null;
- const mine=[...store.get("mydocs",[])].sort((a,b)=>b.updatedAt-a.updatedAt);
+ const mine=pending?[]:[...store.get("mydocs",[])].sort((a,b)=>b.updatedAt-a.updatedAt);
  const byId=id=>templateDocs.find(x=>x.id===schemaKey(id))||ALL_DOCS.find(x=>x.id===id);
  const openItem=(item,t=null,record=null)=>{
+  if(pending)return setToast("Оформление будет доступно после подключения");
   const id=item.sourceId||item.id, key=item.recordKey||item.id;
   if(!docConfig(id)&&!REQUEST_DOCS[id]){setDoc({...item,_fromTrip:!!t,entry:item.entry||t?.df});return;}
   const last=record||localDocRecord(t?.id,key);
@@ -13612,7 +13644,7 @@ const createTripFromKit = (c) => {
             </div>;
 	})}
         </>}
-        <div onClick={() => setAddOpen(true)} className="press" style={{
+        <div onClick={() => pending?setToast("Дождитесь подключения к поездкам"):setAddOpen(true)} className="press" style={{
 		marginTop: 14,
 		textAlign: "center",
 		background: GRAD.cta,
@@ -13714,7 +13746,7 @@ const createTripFromKit = (c) => {
 			flex: 1
 		}}>{l.label}</span><Icon d={I.chevR} size={14} color={T.subd} /></div>)}
         </>}
-        {!doc._fromTrip && DOC_MATRIX[doc.country] && <div onClick={() => setAddOpen(true)} className="press" style={{
+        {!doc._fromTrip && DOC_MATRIX[doc.country] && <div onClick={() => pending?setToast("Дождитесь подключения к поездкам"):setAddOpen(true)} className="press" style={{
 			marginTop: 12,
 			textAlign: "center",
 			background: T.violet + "1a",
@@ -14124,16 +14156,10 @@ function App() {
 	useEffect(() => {
 		let dead = false;
 		const hydrate = async () => {
-			if (!tgInitData()) return;
+			if (!tgInitData()) {if(!sessionReady)setSessionError("Откройте приложение заново из Telegram.");return;}
 			const cached = store.get("trips", []);
       const local = Array.isArray(cached) ? cached.filter(x=>x?.id) : [];
-      let r = await sharedApi("list-trips",{},8000);
-      if (dead) return;
-      if (!r?.ok && (!r?.status || r.status>=500 || r.status===408) && r?.error!=="invalid initData") {
-        await new Promise(resolve=>setTimeout(resolve,500));
-        if(dead)return;
-        r=await sharedApi("list-trips",{},12000);
-      }
+      const r=await loadTrips();
       if(dead)return;
       if(!r?.ok||!Array.isArray(r.trips)){
         setSessionError(r?.status===401||r?.status===403||r?.error==="invalid initData"
@@ -14196,6 +14222,20 @@ function App() {
     }), 0);
     return ()=>{dead=true;clearTimeout(tm)};
   }, [attempt]);
+  useEffect(()=>{
+    if(sessionReady||!sessionError)return;
+    const resume=()=>{
+      if(document.visibilityState==="hidden"||navigator.onLine===false)return;
+      setSessionError(false);
+      retrySession(n=>n+1);
+    };
+    window.addEventListener("online",resume);
+    document.addEventListener("visibilitychange",resume);
+    return ()=>{
+      window.removeEventListener("online",resume);
+      document.removeEventListener("visibilitychange",resume);
+    };
+  },[sessionReady,sessionError]);
 	const [tripOpen, setTripOpen] = useState(null);
 	const [tripSection, setTripSection] = useState(null);
 	const [newTrip, setNewTrip] = useState(false);
@@ -15375,7 +15415,7 @@ function App() {
 		}));
 		setTimeout(() => returnTripFlow("lodging"), 80);
 	}} />;
-	else if (tab === "docs") main = <Docs initialTrip={flow?.kind==="docs"?scopedTrip:null} trips={trips} preOpenDoc={docsPre} onPreDone={() => setDocsPre(null)} onOpenTrip={openTripScreen} onAddDocToTrip={(tripId, ids) => {
+	else if (tab === "docs") main = <Docs pending={!sessionReady} initialTrip={flow?.kind==="docs"?scopedTrip:null} trips={trips} preOpenDoc={docsPre} onPreDone={() => setDocsPre(null)} onOpenTrip={openTripScreen} onAddDocToTrip={(tripId, ids) => {
 		updateTrip(tripId, (x) => {
 			const cur = x.docsExtra || [];
 			const base = tripDocs(x).map(dd=>schemaKey(dd.id));
@@ -15404,10 +15444,17 @@ function App() {
 	const pending=!sessionReady&&<section className="tw-connect" role={sessionError?"alert":"status"}>
     <img alt="" src="/graphics/trips/bag.webp" width="46" height="46"/>
     <div><strong>{sessionError?"Поездки недоступны · S4":"Загружаем поездки"}</strong>
-    <p>{sessionError||"Пока идёт подключение, можно выбрать маршрут и даты."}</p></div>
+    <p>{sessionError||"Можно выбрать маршрут, посмотреть скидки и подобрать документы."}</p></div>
     {sessionError&&<button type="button" onClick={()=>{setSessionError(false);retrySession(n=>n+1)}}>Повторить подключение</button>}
   </section>;
-  if(!sessionReady)main=<Home pending={pending} trips={[]} saved={[]} recent={[]} onSearch={()=>setSheet(true)}/>;
+  if(!sessionReady){
+    if(tab==="home")main=<Home pending={pending} trips={[]} saved={[]} recent={[]}
+      goTab={setTab} openServices={()=>setSvcOpen(true)} onPickDest={openSheetWithDest} onSearch={()=>setSheet(true)}/>;
+    else if(tab!=="hotels"&&tab!=="docs")main=<main className="tw-home">
+      <h1>{tab==="profile"?"Профиль":"Поездки"}</h1>{pending}
+      <button className="tw-plan" onClick={()=>setTab("home")}>На главную</button>
+    </main>;
+  }
   return <div style={{
 		minHeight: "100vh",
 		background: T.bg,
@@ -15481,13 +15528,15 @@ input:not([type=checkbox]):not([type=radio]),textarea,select{min-width:0;max-wid
 		setToast("Данные восстановлены; черновики отправлены на синхронизацию");
 		return true;
 	}} />}</div>
-      {sessionReady&&!kb && top!=="detail" && (top !== "trip" || tab !== "routes") && !(flow && flow.tripId && tab === "routes") && <BottomNav tab={tab} setTab={(k) => {
+      {!kb && top!=="detail" && (top !== "trip" || tab !== "routes") && !(flow && flow.tripId && tab === "routes") && <BottomNav tab={tab} setTab={(k) => {
 		setFlow(null);
 		if (k === tab && (k === "routes" || k === "profile" || k === "hotels" || k === "docs")) setStack([]);
 		if (k === "routes" && tab === "routes") setStack([]);
 		setTab(k);
 	}} bottomStr={inset.bottomStr} />}
       {sheet && <SearchSheet pending={pending} form={form} setForm={setForm} onClose={() => setSheet(false)} onSubmit={() => runSearch()} setToast={setToast} />}
+      {svcOpen && <Overlay onClose={() => setSvcOpen(false)}><SheetHead title="Сервисы для поездки" onClose={() => setSvcOpen(false)} /><ServiceGrid setToast={setToast} /></Overlay>}
+      <Toast msg={toast} />
       {sessionReady&&<>
       {traveler && <Traveler safeTop={safeTop} bottomStr={inset.bottomStr} onBack={() => setTraveler(false)} />}
       {replaceRoute && <Overlay onClose={()=>setReplaceRoute(null)}>
@@ -15576,7 +15625,6 @@ input:not([type=checkbox]):not([type=radio]),textarea,select{min-width:0;max-wid
 		setToast(t.df?"Поездка создана":"Черновик сохранён");
 		openTripScreen(t.id);
 	}} />}
-      {svcOpen && <Overlay onClose={() => setSvcOpen(false)}><SheetHead title="Сервисы для поездки" onClose={() => setSvcOpen(false)} /><ServiceGrid setToast={setToast} /></Overlay>}
     {invitePreview&&<Overlay journey centered zIndex={104} onClose={()=>{if(!joining)setInvitePreview(null)}}>
       <SheetHead art="friends" title="Приглашение в поездку" onClose={()=>{if(!joining)setInvitePreview(null)}}/>
       <InviteCard guest trip={{...invitePreview,dcName:invitePreview.dcName||invitePreview.destination?.split(",")[0],country:invitePreview.country||invitePreview.destination?.split(",")[1]?.trim()}}/>
@@ -15609,7 +15657,7 @@ input:not([type=checkbox]):not([type=radio]),textarea,select{min-width:0;max-wid
 		setToast("Имя сохранено");
 	}} />}
       <ActionToast data={actionToast} />
-      <Toast msg={toast} />
+
     </>}</div>
   </div>;
 }
