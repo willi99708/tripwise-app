@@ -8,12 +8,37 @@ export const compactNo=n=>String(n||"").toUpperCase().replace(/[^A-Z0-9]/g,"").r
 // Do not infer the local calendar day from an epoch without an airport timezone.
 const datePart=value=>typeof value==="string"&&/^\d{4}-\d{2}-\d{2}/.test(value)?value.slice(0,10):"";
 export const dayOf=l=>datePart(l?.date)||datePart(l?.departLocalDate)||datePart(l?.departISO);
-export function legView(l){
+function withPorts(l){
  const day=dayOf(l),pair=hints[compactNo(l.flightNumber)];
  if(!pair||!day||day<"2026-10-25"||day>"2027-03-27"||l.fromCode&&l.toCode)return l;
  const [fromCode,toCode]=pair.split(" ");
  if(l.fromCode&&l.fromCode!==fromCode||l.toCode&&l.toCode!==toCode)return l;
  return {...l,fromCode,toCode,hint:true};
+}
+// Local scheduled times, keyed by flight AND departure day. Display only.
+// Sources: Flightradar24 W599, flight.info W591/SL766, AirportOverview 9C7419,
+// FlyTeam (OAG) FD4125/VZ3718. Never apply to a different airport pair.
+const schedules={
+ "W599@2026-12-28":"12:05 16:30",
+ "W591@2026-12-28":"20:20 07:55",
+ "9C7419@2026-12-30":"05:55 07:50",
+ "SL766@2026-12-31":"13:45 15:15",
+ "FD4125@2027-01-04":"10:00 11:25",
+ "VZ3718@2027-01-04":"17:00 22:40"
+};
+function clock(l,side){
+ const v=l[side+"Time"]||l[side+"HM"]||String(l[side+"ISO"]||"").slice(11,16);
+ return typeof v==="string"&&/^([01]\d|2[0-3]):[0-5]\d/.test(v)?v.slice(0,5):"";
+}
+export function legView(raw){
+ const l=withPorts(raw),n=compactNo(l.flightNumber);
+ const dep=clock(l,"depart"),arr=clock(l,"arrive");
+ const pair=hints[n]===l.fromCode+" "+l.toCode&&schedules[n+"@"+dayOf(l)];
+ if(pair&&!dep&&!arr&&!l.ticketVerified){
+   const [departTime,arriveTime]=pair.split(" ");
+   return {...l,departTime,arriveTime,scheduleHint:true};
+ }
+ return {...l,departTime:dep,arriveTime:arr};
 }
 // Only use a dated overnight hint for the published W591 departure (FlightRadar24).
 function arrivalDay(l){
@@ -41,6 +66,16 @@ export function flightPlan(t,segments,airport){
  const points=[],visits=[],gaps=new Map(),home=metro(rows[0]?.from);
  let prev,previousCountry=airport(rows[0]?.from)?.country;
  for(const [i,r] of rows.entries()){
+  // Round trip ending with a reversed lookup. Explicit ticket data always wins.
+  const leg=r.legs[0];
+  if(i===rows.length-1&&prev&&home&&r.legs.length===1&&!r.search&&
+    metro(prev)!==home&&metro(r.from)===home&&metro(r.to)===metro(prev)&&
+    !leg.ticketVerified&&((leg.hint&&!(r.j.legs?.[0]||r.j).fromCode&&!(r.j.legs?.[0]||r.j).toCode)||leg.source==="aerodatabox")){
+    const from=r.to,to=r.from;
+    r.legs=[{fromCode:from,toCode:to,flightNumber:leg.flightNumber,date:r.date,hint:true,reverseHint:true}];
+    Object.assign(r,{from,to,label:from+" → "+to,hint:true,arrival:"",reverseHint:true});
+    gaps.set(r.j,"Проверьте номер рейса · направление по маршруту");
+  }
   if(prev&&r.from&&prev!==r.from)gaps.set(r.j,(metro(prev)===metro(r.from)?"Смена аэропорта":"Проверьте маршрут")+" · "+prev+" → "+r.from);
   for(const [k,l] of r.legs.entries()){
    const code=l.toCode,a=airport(code),next=r.legs[k+1]||rows[i+1]?.legs[0];

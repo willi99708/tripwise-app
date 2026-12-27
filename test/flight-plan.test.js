@@ -44,3 +44,19 @@ test("legacy values do not break home or produce epoch-based local dates",()=>{
  assert.equal(ticketView(l).arrival,"2026-12-30");
  assert.equal(flightPlan(t,[],airport).rows.length,6);
 });
+test('reverse lookup is a display hint only and never reuses opposite times',()=>{
+ const t=trip(),j=t.flightJourneys.at(-1),raw=j.legs[0];
+ const row=flightPlan(t,[],airport).rows.at(-1);
+ assert.equal(row.label,'PKX → SVO');
+ assert.ok(row.reverseHint);
+ assert.equal(raw.fromCode,undefined);
+ assert.ok(!row.legs[0].departTime);
+ Object.assign(raw,{ticketVerified:true,fromCode:'SVO',toCode:'PKX'});
+ assert.equal(flightPlan(t,[],airport).rows.at(-1).label,'SVO → PKX');
+});
+test('schedule never overrides entered time or applies on another departure day',()=>{
+ const l={flightNumber:'SL 766',date:'2026-12-31'};
+ assert.equal(ticketView(l).legs[0].departTime,'13:45');
+ assert.equal(ticketView({...l,date:'2027-01-01'}).legs[0].departTime,'');
+ assert.equal(ticketView({...l,departTime:'11:05'}).legs[0].departTime,'11:05');
+});

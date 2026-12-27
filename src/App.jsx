@@ -7629,11 +7629,13 @@ function ticketTotal(t){
 function LegEditor({leg,save}){
  const [edit,set]=useState(false),[v,change]=useState({});
  const bind=(k,n)=>({value:v[k]||"",maxLength:n,onChange:e=>change({...v,[k]:e.target.value.toUpperCase()})});
- if(!edit)return <button type="button" className="leg-action" onClick={()=>{change({flightNumber:leg.flightNumber,date:dayOf(leg),fromCode:leg.fromCode,toCode:leg.toCode,visitKind:leg.visitKind||"",arriveLocalDate:ticketView(leg).arrival});set(true)}}>{leg.hint?"Сверить с билетом":"Изменить рейс и аэропорты"}</button>;
+ if(!edit)return <button type="button" className="leg-action" onClick={()=>{change({flightNumber:leg.flightNumber,date:dayOf(leg),fromCode:leg.fromCode,toCode:leg.toCode,visitKind:leg.visitKind||"",arriveLocalDate:ticketView(leg).arrival,departTime:leg.scheduleHint?"":leg.departTime||"",arriveTime:leg.scheduleHint?"":leg.arriveTime||""});set(true)}}>{leg.hint?"Сверить с билетом":"Изменить рейс и аэропорты"}</button>;
  const valid=(!v.arriveLocalDate||v.arriveLocalDate>=v.date)&&/^[A-Z0-9]{2}\d{1,4}[A-Z]?$/.test(compactNo(v.flightNumber))&&v.date&&/^[A-Z]{3}$/.test(v.fromCode)&&/^[A-Z]{3}$/.test(v.toCode)&&v.fromCode!==v.toCode;
  return <div className="leg-fields">
    <label>Рейс<input {...bind("flightNumber",10)}/></label>
    <label>Вылет<input type="date" {...bind("date",10)}/></label>
+   <label>Вылет · местное<input type="time" {...bind("departTime",5)}/></label>
+   <label>Прилёт · местное<input type="time" {...bind("arriveTime",5)}/></label>
    <label>Откуда<input placeholder="SVO" {...bind("fromCode",3)}/></label>
    <label>Куда<input placeholder="CAN" {...bind("toCode",3)}/></label>
    <label>Прилёт<input type="date" {...bind("arriveLocalDate",10)}/></label>
@@ -7642,7 +7644,11 @@ function LegEditor({leg,save}){
    <button type="button" disabled={!valid} onClick={()=>{
     const same=compactNo(v.flightNumber)===compactNo(leg.flightNumber)&&v.date===dayOf(leg)&&v.fromCode===leg.fromCode&&v.toCode===leg.toCode&&v.arriveLocalDate===ticketView(leg).arrival;
     const updated={...(same?leg:{}),...v,flightNumber:prettyFlightNumber(v.flightNumber),compactFlightNumber:compactNo(v.flightNumber),source:"ticket",ticketVerified:true};
-    delete updated.hint;save(updated);set(false)
+    delete updated.hint;delete updated.reverseHint;delete updated.scheduleHint;
+    if(v.departTime!==leg.departTime||v.arriveTime!==leg.arriveTime){
+      for(const field of ["departISO","arriveISO","departHM","arriveHM","durationMin"])updated[field]="";
+    }
+    save(updated);set(false)
    }}>Сохранить</button>
  </div>
 }
@@ -8441,6 +8447,7 @@ function FlightStamp({event}){
   <h3>{from&&to?from+" → "+to:numbers||"Перелёт"}</h3>
   {from&&to&&numbers&&<small>{numbers}{legs.some(l=>l.hint)?" · сверить с билетом":""}</small>}
   {(event.time||end)&&<div className="tw-times"><div>{fmtShort(parseDay(event.date))}<b>{event.time||"—"}</b>{first.fromCode}</div><div>{date?fmtShort(parseDay(date)):"Прилёт"}<b>{end||"—"}</b>{last.toCode}</div></div>}
+  {legs.some(l=>l.scheduleHint)&&<small>По расписанию · местное время</small>}
   {elapsed>0&&<small>В пути {duration(elapsed)} · время местное</small>}
   {legs.slice(1).map((l,i)=>{
     const stop=city(legs[i].toName,legs[i].toCode),gap=legGapMin(legs[i],l);
@@ -8514,8 +8521,9 @@ function tripTimeline(t) {
     if(!previous||previous.direction!==x.direction||!previous.toCode||previous.toCode!==x.fromCode||!gap||gap>720||previous.toCode===t.dc)routeIndex++;
     addFlight(x,i,"route","route-"+routeIndex);previous=x;
   });
-	(t.flightJourneys || []).forEach((j, ji) => (j.legs || []).forEach((x, i) => addFlight(legView(x), `${ji}-${i}`, "journey","journey-"+ji)));
-	(t.manualFlights || []).forEach((x, i) => addFlight(legView(x), i, "manual"));
+  const byTicket=new Map(airPlan(t).rows.map(r=>[r.j,r.legs]));
+	(t.flightJourneys || []).forEach((j, ji) => (byTicket.get(j)||j.legs||[]).forEach((x, i) => addFlight(x, `${ji}-${i}`, "journey","journey-"+ji)));
+	(t.manualFlights || []).forEach((x, i) => addFlight(byTicket.get(x)?.[0]||legView(x), i, "manual"));
 	for (const x of t.stays || []) {
 		if (x.startDate) add({
 			id: `stay-in-${x.id}`,
@@ -9450,8 +9458,10 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 			legs.push({
         ...row,flightNumber:prettyFlightNumber(row.flightNumber),
         ...Object.fromEntries(Object.entries(r.found&&r.flight||{}).filter(([,v])=>v!=null&&v!=="")),
-				date: row.date
-			});
+				...(row.ticketVerified&&row.departTime?{departTime:row.departTime}:{}),
+        ...(row.ticketVerified&&row.arriveTime?{arriveTime:row.arriveTime}:{}),
+        date: row.date
+      });
 		}
 		return {
 			legs,
@@ -10203,7 +10213,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 	};
 	const renderBoarding = (item,legacy=false) => {
     const key=legacy?"manualFlights":"flightJourneys",kind=legacy?key:"journey";
-    const line=ticketView(item),gap=plan.gaps.get(item);
+    const line=plan.rows.find(r=>r.j===item)||ticketView(item),gap=plan.gaps.get(item);
 		const legs = line.legs, first = legs[0] || {}, last = legs[legs.length - 1] || first, expanded = !!flightExpanded[item.id], st = item.status || (item.done ? "confirmed" : "saved"), sl = st === "confirmed" ? "подтверждено" : "сохранено";
 		const route=line.label;
 		return <div key={item.id} className="jr-boarding ticket-cut" style={{
@@ -10235,6 +10245,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 			textOverflow: "ellipsis",
 			whiteSpace: "nowrap"
 		}} className="ticket-codes">{route}{line.hint?"*":""}</div>
+    {(first.departTime||last.arriveTime)&&<div className="ticket-clock">{first.departTime||"—"} → {last.arriveTime||"—"}{legs.some(l=>l.scheduleHint)?" · план":""}</div>}
     <div className="ticket-cities">{[port(line.from)?.city,port(line.to)?.city].filter(Boolean).join(" → ")}</div>
     <div className="ticket-info">{[shortDay(line.date)+(line.arrival&&line.arrival!==line.date?" – "+shortDay(line.arrival):""),item.done?"Куплен":"В плане"].filter(Boolean).join(" · ")}</div>
     {legs.length>1&&<div className="ticket-info">Через {legs.slice(0,-1).map(l=>port(l.toCode)?.city||l.toCode||"уточнить").join(", ")}</div>}
@@ -10273,8 +10284,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 			marginTop: 4
 		}}>{[
 			leg.fromCode && leg.toCode ? `${leg.fromCode} → ${leg.toCode}` : "",
-			leg.departTime || String(leg.departISO || "").slice(11, 16),
-			leg.arriveTime || String(leg.arriveISO || "").slice(11, 16)
+			(leg.departTime||leg.arriveTime)?(leg.departTime||"—")+" → "+(leg.arriveTime||"—")+(leg.scheduleHint?" · по расписанию":" · местное время"):"Время не указано"
 		].filter(Boolean).join(" · ")}</div><div style={{
 			fontSize: 12,
 			color: "#b7cde3",
@@ -10412,7 +10422,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
     if(t.route&&!num){
       item.label=plan.rows.filter(r=>r.search).map(r=>[r.label,shortDay(r.date)].join(" · ")).join(" / ")||item.label;
     }else if(row){
-      item.done=row.j.done??(row.j.status?row.j.status==="confirmed":!!t.checks?.tickets);item.hint=row.hint;item.warning=plan.gaps.get(row.j);item.label=[row.label+(row.hint?"*":""),shortDay(row.date)+(row.arrival&&row.arrival!==row.date?" – "+shortDay(row.arrival):"")].filter(Boolean).join(" · ");
+      item.done=row.j.done??(row.j.status?row.j.status==="confirmed":!!t.checks?.tickets);item.hint=row.hint;item.warning=plan.gaps.get(row.j);item.label=[row.label+(row.hint?"*":""),row.legs[0]?.departTime?row.legs[0].departTime+(row.legs[0].scheduleHint?"*":""):"",shortDay(row.date)+(row.arrival&&row.arrival!==row.date?" – "+shortDay(row.arrival):"")].filter(Boolean).join(" · ");
     }
     num++;
   }
@@ -10528,7 +10538,7 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
 		color: "#ff7ba9",
 		fontWeight: 800,
 		cursor: "pointer"
-	}}>Удалить</span></div></div>}{plan.rows.some(r=>r.hint)&&<p className="air-docs">* По номеру рейса. Откройте билет и сверьте аэропорты и даты.</p>}{plan.rows.filter(r=>!r.search).map(r=>renderBoarding(r.j,legacyFlights.includes(r.j)))}{!flightCount && <Empty>Билетов пока нет. Добавьте рейс или найдите маршрут.</Empty>}<div className="tw-row-actions"><button onClick={()=>setFlightOpen(true)}>＋ Добавить рейс</button><button onClick={()=>onFindTickets(t)}>Найти билеты</button></div></div>}</>}
+	}}>Удалить</span></div></div>}{plan.rows.some(r=>r.hint)&&<p className="air-docs">* Время местное. План — по расписанию. Откройте билет и сверьте аэропорты и даты.</p>}{plan.rows.filter(r=>!r.search).map(r=>renderBoarding(r.j,legacyFlights.includes(r.j)))}{!flightCount && <Empty>Билетов пока нет. Добавьте рейс или найдите маршрут.</Empty>}<div className="tw-row-actions"><button onClick={()=>setFlightOpen(true)}>＋ Добавить рейс</button><button onClick={()=>onFindTickets(t)}>Найти билеты</button></div></div>}</>}
 
         {sectionVisible("lodging") && <><SectionHead k="lodging" title="Жильё" sub={stays.length ? `${lodgeDone} из ${stays.length} подтверждено` : "Добавьте бронь жилья"} done={lodgeDone} total={stays.length} action={() => startAdd("stays")} />{open.lodging && <div className="jr-expanded">{stays.length ? stays.map((x) => <PlanRow key={x.id} kind="stays" item={x} />) : isCreator ? <Empty>Жильё ещё не добавлено.</Empty> : null}<div className="tw-row-actions"><button onClick={()=>startAdd("stays")}>＋ Добавить бронь</button><button onClick={goHotels}>Сравнить цены</button></div></div>}</>}
 
