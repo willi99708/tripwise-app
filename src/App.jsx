@@ -3085,7 +3085,7 @@ function Stepper({ v, set }) {
 	}}>+</div>
   </div>;
 }
-function SearchSheet({ form, setForm, onClose, onSubmit, setToast }) {
+function SearchSheet({ pending, form, setForm, onClose, onSubmit, setToast }) {
 	const [picker, setPicker] = useState(null);
 	const [cal, setCal] = useState(false);
 	const datesLabel = form.dep ? form.round && form.ret ? `${fmtShort(form.dep)} — ${fmtShort(form.ret)}` : fmtShort(form.dep) : "Выберите даты";
@@ -3177,8 +3177,8 @@ function SearchSheet({ form, setForm, onClose, onSubmit, setToast }) {
 		children: a
 	})} /></div>
       <FlightOptions form={form} setForm={setForm}/>
-      <button className="fl-primary" disabled={!valid} aria-disabled={!valid} onClick={()=>valid?onSubmit():setToast("Укажите города и даты")}>Найти билеты</button>
-      <SearchExample/>
+      {pending||<button className="fl-primary" disabled={!valid} aria-disabled={!valid} onClick={()=>valid?onSubmit():setToast("Укажите города и даты")}>Найти билеты</button>}
+      {!pending&&<SearchExample/>}
       </div>
     </Overlay>
     {picker && <AirportPicker title={picker === "origin" ? "Откуда" : "Куда"} onClose={() => setPicker(null)} onPick={(a) => {
@@ -3259,7 +3259,7 @@ function HomeTrip({trip,phase,onOpenTrip,today=tripClock(trip).today}) {
   </section>;
 }
 
-function Home({onSearch,onPickDest,goTab,openServices,trips,onNewTrip,onOpenTrip,recent,saved,origin}) {
+function Home({pending,onSearch,onPickDest,goTab,openServices,trips,onNewTrip,onOpenTrip,recent,saved,origin}) {
   const [all,setAll]=useState(false);
   const [,refresh]=useState(0);
   useEffect(()=>{
@@ -3295,6 +3295,7 @@ function Home({onSearch,onPickDest,goTab,openServices,trips,onNewTrip,onOpenTrip
       </svg><span>Найти авиабилеты</span>
       <svg aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="10" cy="10" r="7"/><path d="M15 15L22 22"/></svg>
     </button>
+    {pending||<>
     {current && <HomeTrip {...current} onOpenTrip={onOpenTrip}/>}
     {!current && repeat}
     <section aria-label="Помощь в поездке" className="tw-tools">
@@ -3322,6 +3323,7 @@ function Home({onSearch,onPickDest,goTab,openServices,trips,onNewTrip,onOpenTrip
       <span className="tw-copy"><strong>{current?"Создать поездку":"Спланировать поездку"}</strong>
       <small>Билеты, жильё и документы в одном плане</small></span>→
     </button>
+    </>}
   </main>;
 }
 function Skeleton() {
@@ -7593,19 +7595,6 @@ function ticketTotal(t){
  const count=(t.flightJourneys||[]).length+(t.manualFlights||[]).length;
  return (list.some(x=>x.estimate)?"≈ ":count>list.length?"от ":"")+Array.from(totals,([c,v])=>money(v,c)).join(" + ");
 }
-function RouteBanner({plan,view}){
- const places=plan.visits;
- return <header className="felt-hero">
-   <h1>{view.title}</h1><p>{view.dates}</p>
-   <div className="felt-track" aria-label="Схема остановок">
-    {places.map((p,i)=><div key={p.id+i}>
-     {i>0&&<svg aria-hidden="true" viewBox="0 0 90 40"><path d="M0 36 Q45 -18 90 36" stroke="#ffe29d" strokeWidth="2.4" strokeDasharray="4 6" strokeLinecap="round" fill="none"/></svg>}
-     <FlightArt code={metro(p.code)}/><b>{p.city}</b><small>{shortDay(p.from)}{p.hint?"*":""}</small>
-    </div>)}
-   </div>
-   {places.some(p=>p.hint)&&<small>* Сверьте маршрут и даты с билетами</small>}
- </header>
-}
 function LegEditor({leg,save}){
  const [edit,set]=useState(false),[v,change]=useState({});
  const bind=(k,n)=>({value:v[k]||"",maxLength:n,onChange:e=>change({...v,[k]:e.target.value.toUpperCase()})});
@@ -8682,6 +8671,13 @@ function journeyWarnings(legs) {
 	return out;
 }
 function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTrip, onFindTickets, goHotels, goDocs, setToast, onReplaceTrip, onUndoable, syncIssue="", syncState = "saved", onRetrySync, bottomStr = "0px" }) {
+  const [MapHeader,setMapHeader]=useState(null);
+  useEffect(()=>{
+    let live=true;
+    import("./RouteBanner.jsx").then(m=>{if(live)setMapHeader(()=>m.default)}).catch(()=>{/* Keep the standard trip header offline. */});
+    return ()=>{live=false};
+  },[]);
+
   const polls=visiblePolls(t.askGroup);
   const tickets=ticketSummary(t);
   const [askBusy,setAskBusy]=useState(false),[askError,setAskError]=useState("");
@@ -10405,9 +10401,9 @@ function SharedTripScreen({ t, initialBlk, onBack, onUpdate, onDelete, onLeaveTr
     setDocsExpanded(true);choosePrep("docs");
   };
   return <div>
-  <div className={"jr jr-detail"+(plan.visits.length?" mapped":"")} data-region={view.region} style={view.style}>
+  <div className={"jr jr-detail"+(MapHeader&&plan.visits.length?" mapped":"")} data-region={view.region} style={view.style}>
     {!nativeBack && <button className="jr-back" onClick={onBack}>‹ Все поездки</button>}
-    {plan.visits.length?<RouteBanner plan={plan} view={view}/>:<header className="jr-hero trip-destination">
+    {MapHeader&&plan.visits.length?<MapHeader plan={plan} view={view} metro={metro} shortDay={shortDay} FlightArt={FlightArt}/>:<header className="jr-hero trip-destination">
       <div><h1>{view.title}</h1>{view.detail&&<b>{view.detail}</b>}
         <p>{view.dates}{(underway||finished||state.draft)&&<><br/>{state.label}</>}</p></div>
       <figure data-mode={vehicleFor(t)} aria-hidden="true">
@@ -14079,7 +14075,8 @@ function App() {
 	const [sheet, setSheet] = useState(false);
 	const [traveler, setTraveler] = useState(false);
 	const [svcOpen, setSvcOpen] = useState(false);
-	const [sessionReady, setSessionReady] = useState(() => !tgInitData()), [sessionError, setSessionError] = useState(false);
+	const [attempt,retrySession]=useState(0);
+  const [sessionReady, setSessionReady] = useState(() => !tgInitData()), [sessionError, setSessionError] = useState(false);
 	const [trips, setTrips] = useState(() => tgInitData() ? [] : store.get("trips", []));
   useTripArtwork(trips);
 	const cacheAuthorized = useRef(!tgInitData()), syncAttempts = useRef({}), syncBlocked = useRef({}), searchSequence = useRef(0);
@@ -14196,12 +14193,9 @@ function App() {
 		};
 		const tm = setTimeout(()=>hydrate().catch(()=>{
       if(!dead)setSessionError("Не удалось открыть список поездок. Повторите попытку.");
-    }), 250);
-		return () => {
-			dead = true;
-			clearTimeout(tm);
-		};
-	}, []);
+    }), 0);
+    return ()=>{dead=true;clearTimeout(tm)};
+  }, [attempt]);
 	const [tripOpen, setTripOpen] = useState(null);
 	const [tripSection, setTripSection] = useState(null);
 	const [newTrip, setNewTrip] = useState(false);
@@ -14266,7 +14260,9 @@ function App() {
 		};
 	};
 	const [visaRulesRev, setVisaRulesRev] = useState(0);
-	useEffect(() => {
+  useEffect(() => {
+    if(!sessionReady)return;
+    if(tgInitData())trackAppOpenBackend();
 		let dead = false;
 		(async () => {
 			const r = await sharedApi("visa-rules", {}, 12e3);
@@ -14278,7 +14274,7 @@ function App() {
 		return () => {
 			dead = true;
 		};
-	}, []);
+	}, [sessionReady]);
 	const [inset, setInset] = useState({
 		top: 0,
 		bottomStr: "env(safe-area-inset-bottom)",
@@ -14337,7 +14333,7 @@ function App() {
 				tg.setBackgroundColor && tg.setBackgroundColor("#001831");
 			} catch (e) {}
 			trackGoal("app_open");
-			trackAppOpenBackend();
+			
 			trackPage("/home", "Главная");
 			try {
 				tg.setHeaderColor && tg.setHeaderColor("#001831");
@@ -14387,10 +14383,11 @@ function App() {
 	const prevDefault=useRef(null);
   useEffect(()=>{
     const previous=prevDefault.current;
+    if(!sessionReady)return;
     const next=defaultAirport(profile,AIRPORTS);
     prevDefault.current=next;
     setForm(f=>changeDefault(f,previous,next));
-  }, [profile.homeAirport, profile.homeCity]);
+  }, [sessionReady,profile.homeAirport, profile.homeCity]);
 	const [query, setQuery] = useState({
 		origin: "",
 		destName: "",
@@ -14447,8 +14444,8 @@ function App() {
 		setPublicLoading(false);
 	};
 	useEffect(() => {
-		loadPublicTrips();
-	}, []);
+		if(sessionReady)loadPublicTrips();
+	}, [sessionReady]);
 	const pendingOpenId = useRef(null);
 	const lastSearchRef = useRef(null), openedFromSaved = useRef(false);
 	const b64urlEnc = (s) => btoa(unescape(encodeURIComponent(s))).split("+").join("-").split("/").join("_").replace(/=+$/, "");
@@ -15404,8 +15401,14 @@ function App() {
 		setTab("docs");
 		setStack([]);
 	}} setToast={setToast} notifyPrefs={notifyPrefs} onNotifyChange={changeNotifyPrefs} profile={profile} onProfileSave={saveProfile} trips={trips} />;
-	if (!sessionReady) return sessionError ? <div className="tw-boot" role="alert"><span className="tw-boot-mark" aria-hidden="true"/><strong>TripWise<em>AI</em></strong><small>{sessionError}</small><button onClick={()=>window.location.reload()}>Повторить</button></div> : null;
-	return <div style={{
+	const pending=!sessionReady&&<section className="tw-connect" role={sessionError?"alert":"status"}>
+    <img alt="" src="/graphics/trips/bag.webp" width="46" height="46"/>
+    <div><strong>{sessionError?"Поездки недоступны · S4":"Загружаем поездки"}</strong>
+    <p>{sessionError||"Пока идёт подключение, можно выбрать маршрут и даты."}</p></div>
+    {sessionError&&<button type="button" onClick={()=>{setSessionError(false);retrySession(n=>n+1)}}>Повторить подключение</button>}
+  </section>;
+  if(!sessionReady)main=<Home pending={pending} trips={[]} saved={[]} recent={[]} onSearch={()=>setSheet(true)}/>;
+  return <div style={{
 		minHeight: "100vh",
 		background: T.bg,
 		display: "flex",
@@ -15468,7 +15471,7 @@ input:not([type=checkbox]):not([type=radio]),textarea,select{min-width:0;max-wid
 		background: "transparent",
 		paddingTop: 10,
 		paddingBottom: top==="detail"? "env(safe-area-inset-bottom)" : top === "trip" ? 150 : flow && flow.tripId ? 28 : 108
-	}}>{main}{tab === "profile" && <LegacyRestore onRestore={async (data) => {
+	}}>{main}{sessionReady&&tab === "profile" && <LegacyRestore onRestore={async (data) => {
 		if (data.profile && typeof data.profile === "object" && !Array.isArray(data.profile) && !(await saveProfile(data.profile)).ok) return false;
 		if (typeof data.name === "string") {
 			if (!store.set("name", data.name)) return false;
@@ -15478,13 +15481,14 @@ input:not([type=checkbox]):not([type=radio]),textarea,select{min-width:0;max-wid
 		setToast("Данные восстановлены; черновики отправлены на синхронизацию");
 		return true;
 	}} />}</div>
-      {!kb && top!=="detail" && (top !== "trip" || tab !== "routes") && !(flow && flow.tripId && tab === "routes") && <BottomNav tab={tab} setTab={(k) => {
+      {sessionReady&&!kb && top!=="detail" && (top !== "trip" || tab !== "routes") && !(flow && flow.tripId && tab === "routes") && <BottomNav tab={tab} setTab={(k) => {
 		setFlow(null);
 		if (k === tab && (k === "routes" || k === "profile" || k === "hotels" || k === "docs")) setStack([]);
 		if (k === "routes" && tab === "routes") setStack([]);
 		setTab(k);
 	}} bottomStr={inset.bottomStr} />}
-      {sheet && <SearchSheet form={form} setForm={setForm} onClose={() => setSheet(false)} onSubmit={() => runSearch()} setToast={setToast} />}
+      {sheet && <SearchSheet pending={pending} form={form} setForm={setForm} onClose={() => setSheet(false)} onSubmit={() => runSearch()} setToast={setToast} />}
+      {sessionReady&&<>
       {traveler && <Traveler safeTop={safeTop} bottomStr={inset.bottomStr} onBack={() => setTraveler(false)} />}
       {replaceRoute && <Overlay onClose={()=>setReplaceRoute(null)}>
         <SheetHead title="Обновить поездку?" onClose={()=>setReplaceRoute(null)} />
@@ -15606,7 +15610,7 @@ input:not([type=checkbox]):not([type=radio]),textarea,select{min-width:0;max-wid
 	}} />}
       <ActionToast data={actionToast} />
       <Toast msg={toast} />
-    </div>
+    </>}</div>
   </div>;
 }
 

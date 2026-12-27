@@ -33,13 +33,13 @@
     48%{opacity:1}
    }
   </style>
-  <script defer src="https://telegram.org/js/telegram-web-app.js?59"></script>
+  <script defer onload="window.__twSdkFinished=true" onerror="window.__twSdkFinished=true" src="https://telegram.org/js/telegram-web-app.js?59"></script>
  </head>
  <body>
   <div id="root"></div>
   <div class="tw-boot" role="status">
    <span class="tw-boot-mark" aria-hidden="true"></span>
-   <strong>TripWise<em>AI</em></strong><small>Загружаем поездки…</small>
+   <strong>TripWise<em>AI</em></strong><small>Запускаем TripWiseAI…</small>
    <button type="button" hidden>Повторить запуск</button>
   </div>
   <script>
@@ -48,10 +48,11 @@
      const retry=splash.querySelector("button");
      retry.onclick=()=>location.reload();
      const timer=setTimeout(()=>{
-       if(document.getElementById("root").hasChildNodes())return;
-       splash.querySelector("small").textContent=window.Telegram?.WebApp?.initData
-         ?"Загрузка поездок занимает больше времени. Проверяем соединение…"
-         :"Загрузка приложения задерживается. Проверьте соединение.";
+       if(window.__twNoSession||document.getElementById("root").hasChildNodes())return;
+       splash.querySelector("small").textContent=window.__twRendering
+         ?"Не удалось открыть главный экран · S3"
+         :window.__twSdkFinished?"Код приложения не загрузился или не запустился · S2"
+         :"Ожидаем подключения Telegram · S1";
        retry.hidden=false;
      },9500);
      const observer=new MutationObserver(()=>{

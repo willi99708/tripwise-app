@@ -4,3 +4,7 @@ body { background: #001831; }
 .tw-main-scroll,.tw-window,.tw-page{overscroll-behavior-y:contain}
 .tw-layer{overscroll-behavior:none}
 .tw-main-scroll:has([data-tripwise-modal]){overflow-y:hidden!important}
+
+.tw-connect{display:grid;grid-template-columns:46px minmax(0,1fr);align-items:center;gap:14px;padding:16px;border:1px solid #335571;border-radius:20px;background:#102e49;color:#fff}
+.tw-connect p{margin:5px 0 0;font-size:14px;line-height:1.45;color:#c5daec}
+.tw-connect button{grid-column:1/-1;background:#f6efde;color:#03203b;padding:12px;border-radius:14px;font-weight:700;min-height:48px}
